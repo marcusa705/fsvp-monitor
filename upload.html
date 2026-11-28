@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>VICS Foods · Document upload</title>
+<style>
+  :root { --brand: #0d9488; --ink: #1d2320; --muted: #5f6964; --line: #e2e6e3; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #f6f7f5; color: var(--ink); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { background: #0d9488; color: #ffffff; padding: 16px 20px; font-weight: 700; font-size: 18px; }
+  header span { display: block; font-weight: 500; font-size: 13px; color: #ccfbf1; }
+  main { max-width: 620px; margin: 24px auto; padding: 0 16px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 22px; }
+  h1 { font-size: 22px; margin: 0 0 6px; }
+  .muted { color: var(--muted); }
+  .ask { background: #e3f6f3; border-radius: 10px; padding: 12px 14px; margin: 14px 0; }
+  label { display: block; font-weight: 600; font-size: 14px; margin: 14px 0 0; }
+  input, select { width: 100%; font: inherit; font-size: 16px; padding: 10px; border: 1px solid #cfd6d2; border-radius: 8px; margin-top: 6px; background: #fff; }
+  button { margin-top: 18px; width: 100%; font: inherit; font-weight: 700; font-size: 16px; padding: 12px; border-radius: 8px; border: none; background: var(--brand); color: #ffffff; cursor: pointer; box-shadow: 0 2px 0 #0b7a70; }
+  button:disabled { opacity: .6; }
+  .hint { font-size: 13px; color: var(--muted); font-weight: 400; }
+  .msg { margin-top: 14px; padding: 12px 14px; border-radius: 10px; }
+  .ok { background: #e7f6ec; color: #12462a; } .err { background: #fde9e7; color: #6e1712; }
+</style>
+</head>
+<body>
+<header>VICS Foods<span>Supplier document upload</span></header>
+<main><div class="card" id="box"><p class="muted">Loading your request…</p></div>
+<p class="muted" style="font-size:13px;text-align:center;margin-top:14px">Files go securely to VICS Foods' food safety team. Questions? Reply to the email that sent you this link.</p></main>
+<script>
+{
+  const FN = "https://djwcwobvvjjspnegzasn.supabase.co/functions/v1/supplier-upload";
+  const KEY = "sb_publishable_ZMBomW7KtoMuEFnGKfajlg_cSlI433f"; // public key; the link's secret token is what authorizes the upload
+  const box = document.getElementById("box");
+  const token = new URLSearchParams(location.search).get("t") || "";
+  const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const headers = { apikey: KEY };
+  const langs = ["English", "Portuguese", "Spanish", "French", "Dutch", "Arabic", "Hindi", "Thai", "Chinese", "Sinhala", "Urdu", "Other"];
+  fetch(FN + "?t=" + encodeURIComponent(token), { headers }).then((r) => r.json()).then((r) => {
+    if (r.error) { box.innerHTML = `<h1>Link not available</h1><p class="msg err">${esc(r.error)}</p>`; return; }
+    box.innerHTML = `<h1>Hello, ${esc(r.supplier)}</h1>
+      <p class="muted">VICS Foods has asked for a document for its FDA Foreign Supplier Verification Program records.</p>
+      <div class="ask"><strong>Requested:</strong> ${esc(r.doc_type)}${r.item ? `<br><strong>Product:</strong> ${esc(r.item)}` : ""}${r.message ? `<br>${esc(r.message)}` : ""}</div>
+      <form id="f">
+        <label>File <span class="hint">(PDF, JPG, PNG, Word or Excel, up to 20 MB)</span><input type="file" name="file" required accept=".pdf,.jpg,.jpeg,.png,.doc,.docx,.xls,.xlsx"></label>
+        <label>Document language<select name="language">${langs.map((l) => `<option>${l}</option>`).join("")}</select></label>
+        <label>Certificate / reference number <span class="hint">(if any)</span><input name="reference_no"></label>
+        <label>Expiry date <span class="hint">(if the document expires)</span><input type="date" name="expires_on"></label>
+        <button type="submit">Upload</button>
+        <div id="m"></div>
+      </form>
+      <p class="hint" style="margin-top:12px">This link expires on ${esc(new Date(r.expires_at).toLocaleDateString("en-US", { dateStyle: "medium" }))}.</p>`;
+    const f = document.getElementById("f"), m = document.getElementById("m");
+    f.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const b = f.querySelector("button"); b.disabled = true; b.textContent = "Uploading…"; m.innerHTML = "";
+      const fd = new FormData(f); fd.append("t", token);
+      try {
+        const res = await fetch(FN, { method: "POST", headers, body: fd }).then((x) => x.json());
+        if (res.error) throw new Error(res.error);
+        box.innerHTML = `<h1>Thank you</h1><p class="msg ok">Your document was received. VICS Foods' food safety team will review it. You can upload another file with the same link if needed.</p><button onclick="location.reload()">Upload another file</button>`;
+      } catch (err) { m.innerHTML = `<p class="msg err">${esc(err.message || "Upload failed. Please try again.")}</p>`; b.disabled = false; b.textContent = "Upload"; }
+    });
+  }).catch(() => { box.innerHTML = `<h1>Something went wrong</h1><p class="msg err">Please try again later.</p>`; });
+}
+</script>
+</body>
+</html>

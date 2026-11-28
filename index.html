@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VICS Foods · FSVP Monitor</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="login" class="login hidden">
+    <form id="login-form" class="card login-card">
+      <div class="login-logo">F</div>
+      <h1>FSVP Monitor</h1>
+      <p class="muted">VICS Foods · staff sign-in</p>
+      <label>Work email <input type="email" id="login-email" required autocomplete="username"></label>
+      <label>Password <input type="password" id="login-password" autocomplete="current-password"></label>
+      <button type="submit" class="primary">Sign in</button>
+      <div class="login-links"><button type="button" id="forgot" class="link">Forgot password?</button><button type="button" id="magic-link" class="link">Email me a sign-in link</button></div>
+      <p id="login-msg" class="msg"></p>
+    </form>
+  </div>
+
+  <div id="app" class="shell hidden">
+    <header class="mobilebar">
+      <a class="brand" href="#/">FSVP Monitor</a>
+      <button id="menu-toggle" aria-expanded="false" aria-controls="sidebar">☰ Menu</button>
+    </header>
+    <aside id="sidebar" class="sidebar">
+      <a class="brand" href="#/">FSVP Monitor<span>VICS Foods</span></a>
+      <nav class="menu" aria-label="Main menu">
+        <a href="#/" data-nav=""><span class="ico">◎</span>Command Center <span id="queue-count" class="pill hidden"></span></a>
+        <a href="#/greenlight" data-nav="greenlight" class="gl-link"><span class="ico">●</span>Shipment Green-Light</a>
+
+        <div class="menu-label">Products &amp; Hazards</div>
+        <a href="#/items" data-nav="items"><span class="ico">▦</span>Items &amp; SKUs</a>
+
+        <div class="menu-label">Suppliers &amp; FSVP</div>
+        <a href="#/suppliers" data-nav="suppliers"><span class="ico">▤</span>Suppliers</a>
+        <div id="submenu"></div>
+        <a href="#/onboard" data-nav="onboard" class="edit-only"><span class="ico">＋</span>Onboard supplier</a>
+        <a href="#/calendar" data-nav="calendar"><span class="ico">▣</span>Verification calendar</a>
+        <a href="#/team" data-nav="team"><span class="ico">☺</span>Qualified individuals</a>
+
+        <div class="menu-label">Monitoring &amp; CAPA</div>
+        <a href="#/monitoring" data-nav="monitoring"><span class="ico">✓</span>Monitoring</a>
+        <a href="#/capas" data-nav="capas"><span class="ico">⚑</span>CAPAs</a>
+
+        <div class="menu-label">Document Vault &amp; Inspection Export</div>
+        <a href="#/vault" data-nav="vault"><span class="ico">🗀</span>Document vault</a>
+        <a href="#/vault/export" data-nav="vault/export"><span class="ico">⇩</span>Inspection export</a>
+
+        <div id="admin-menu" class="hidden">
+          <div class="menu-label">Admin controls</div>
+          <a href="#/admin/users" data-nav="admin/users"><span class="ico">⚿</span>Users &amp; access</a>
+          <a href="#/admin/audit" data-nav="admin/audit"><span class="ico">≣</span>Audit trail</a>
+          <a href="#/admin/import" data-nav="admin/import"><span class="ico">⇪</span>Bulk import</a>
+          <a href="#/admin/system" data-nav="admin/system"><span class="ico">⚙</span>System</a>
+        </div>
+      </nav>
+      <div class="side-foot">
+        <div id="user-email" class="muted small"></div>
+        <div id="role-label" class="role small"></div>
+        <button id="sign-out" class="link">Sign out</button>
+      </div>
+    </aside>
+    <div class="main-col">
+      <header class="topbar">
+        <div class="gsearch">
+          <input id="gsearch" type="search" placeholder="Search suppliers, SKUs, certificate IDs…  ( / )" aria-label="Search everything" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="gresults">
+          <div id="gresults" class="gresults hidden" role="listbox"></div>
+        </div>
+        <a class="btn gl-btn" href="#/greenlight">● Green-Light check</a>
+        <a class="btn primary" href="#/vault/export">⇩ Inspection Export</a>
+      </header>
+      <main id="view"></main>
+    </div>
+  </div>
+  <div id="toast" class="toast hidden" role="status"></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
