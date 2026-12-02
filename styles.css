@@ -1236,3 +1236,9 @@ label.fda-lock::after { content: "🔒 From FDA"; display: inline-block; margin-
 .hl-bad { background: #DC2626; box-shadow: 0 0 0 4px #FEE2E2; }
 .hl-wait { background: #94A3B8; animation: hl-pulse 1s ease-in-out infinite; }
 @keyframes hl-pulse { 50% { opacity: .45; } }
+
+/* Delete from view */
+.ar-del { color: var(--bad, #b42318); }
+.ar-foot { text-align: right; margin: 8px 0 16px; }
+.ar-hidden summary { cursor: pointer; color: var(--muted, #667085); }
+.ar-banner { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; border-left: 4px solid var(--warn, #b54708); }

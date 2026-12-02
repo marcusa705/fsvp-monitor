@@ -91,7 +91,7 @@ async function loadAll() {
   ]);
   // Facilities (plants) per supplier, Dec 1. A missing table or a failed load just means "no facilities" here.
   const facilities = await sb.from("supplier_facilities").select("*").order("name").then((r) => (r.error ? [] : r.data ?? []), () => []);
-  MENU_SUPS = suppliers.filter((x) => x.fsvp_status !== "not_required" && !x.archived_at); MENU_ARCH = suppliers.filter((x) => x.fsvp_status !== "not_required" && x.archived_at); MENU_EVENTS = events; MENU_LINKS = links; // keeps the left-menu list and its score dots current
+  MENU_SUPS = suppliers.filter((x) => x.fsvp_status !== "not_required" && !x.archived_at); MENU_ARCH = suppliers.filter((x) => x.fsvp_status !== "not_required" && x.archived_at && !x.hidden_at); MENU_HIDDEN = suppliers.filter((x) => x.hidden_at); MENU_EVENTS = events; MENU_LINKS = links; // keeps the left-menu list and its score dots current
   const D = filterToCompany({ suppliers, items, links, hazards, evals, verifs, cas, assur, docs, events, alerts, qis, due });
   // Voided records (entered in error, duplicates…) are kept forever but hidden from working views.
   D.voided = {};
@@ -109,7 +109,7 @@ async function loadAll() {
   D.itemHAs = (itemId) => hazards.filter((h) => h.item_id === itemId);
   // Archived suppliers (swiped away in the left panel) keep every record but leave the working views. See #/archived.
   const arch = new Set(D.suppliers.filter((s) => s.archived_at).map((s) => s.id));
-  D.archived = { suppliers: D.suppliers.filter((s) => s.archived_at) };
+  D.archived = { suppliers: D.suppliers.filter((s) => s.archived_at && !s.hidden_at) }; D.hidden = D.suppliers.filter((s) => s.hidden_at); // "deleted from view": still archived, nothing erased
   if (arch.size) {
     D.suppliers = D.suppliers.filter((s) => !arch.has(s.id));
     for (const k of ["links", "events", "alerts", "verifs", "docs", "hazards", "evals", "cas", "assur"]) D[k] = D[k].filter((r) => !arch.has(r.supplier_id));
@@ -455,6 +455,7 @@ async function supplierWorkspace(id, tab) {
 
   view.innerHTML = `
     ${supplierFocusHeader(D, s, tab, openCAs)}
+    ${s.hidden_at ? hiddenBanner(s) : ""}
     ${facilityBar(D, s)}
     <div class="card sup-head hidden">
       <div class="sup-title">
@@ -2016,7 +2017,7 @@ function healthCard(rows) {
 
 // Quiet refresh: every 2 hours (and when the tab comes back after a while) re-check sign-in, re-load the
 // current screen's data unless someone is typing, and offer a reload when a newer app version is published.
-const APP_VERSION = "2026.12.02-8";
+const APP_VERSION = "2026.12.02-9";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
@@ -2208,7 +2209,7 @@ async function adminSetup() {
 }
 
 // ---------- Left menu: the suppliers we monitor, each opening its own tabs ----------
-let MENU_SUPS = [], MENU_EVENTS = [], MENU_LINKS = [], MENU_ARCH = [];
+let MENU_SUPS = [], MENU_EVENTS = [], MENU_LINKS = [], MENU_ARCH = [], MENU_HIDDEN = [];
 const SUP_DOT = { approved: "ok", conditional: "warn", watch: "warn", pending: "warn", hold: "bad" };
 async function loadSupplierMenu() {
   const [a, b, c] = await Promise.all([
@@ -2216,7 +2217,7 @@ async function loadSupplierMenu() {
     sb.from("fda_events").select("supplier_id,source,event_date,classification,needs_match_review,match_rejected"),
     sb.from("supplier_foods").select("supplier_id,manufacturer_fei,active,link_status"),
   ]);
-  MENU_SUPS = (a.data ?? []).filter((s) => !s.archived_at); MENU_ARCH = (a.data ?? []).filter((s) => s.archived_at); // archived still show in search MENU_EVENTS = b.data ?? []; MENU_LINKS = c.data ?? [];
+  MENU_SUPS = (a.data ?? []).filter((s) => !s.archived_at); MENU_ARCH = (a.data ?? []).filter((s) => s.archived_at && !s.hidden_at); MENU_HIDDEN = (a.data ?? []).filter((s) => s.hidden_at); // archived still show in search MENU_EVENTS = b.data ?? []; MENU_LINKS = c.data ?? [];
   paintSupplierMenu();
 }
 let SM_PAGE = 0, SM_LAST = null, SM_F = ""; const SM_PER = 10;
@@ -4570,8 +4571,29 @@ async function archivedPage() {
   const list = [...D.archived.suppliers].sort((a, b) => String(b.archived_at).localeCompare(String(a.archived_at)));
   view.innerHTML = `<div class="ws-head"><div><h1>Archived</h1></div></div>
     <section class="card">${list.length ? `<ul class="rp-sups ar-list">${list.map((s) => `<li><div class="ar-row">${avatar(s.name)}<span class="rp-name"><strong>${esc(s.name)}</strong><span class="muted small">${esc([s.country, `Archived ${fmtDate(s.archived_at)}`, s.archived_by ? `by ${s.archived_by.split("@")[0]}` : ""].filter(Boolean).join(" · "))}</span></span>
-        <a class="btn" href="#/suppliers/${s.id}">Open</a>${canEdit() ? `<button class="primary" data-restore="${esc(s.id)}">Restore</button>` : ""}</div></li>`).join("")}</ul>`
-      : empty("Nothing archived", "Swipe a supplier to the left in the left panel to archive it.")}</section>`;
+        <a class="btn" href="#/suppliers/${s.id}">Open</a>${canEdit() ? `<button class="primary" data-restore="${esc(s.id)}">Restore</button><button class="btn ar-del" data-hide="${esc(s.id)}">Delete</button>` : ""}</div></li>`).join("")}</ul>`
+      : empty("Nothing archived", "Swipe a supplier to the left in the left panel to archive it.")}</section>
+    ${list.length > 1 && canEdit() ? `<p class="ar-foot"><button class="btn ar-del" id="ar-hide-all">Delete all ${list.length} archived</button></p>` : ""}
+    ${D.hidden.length && canEdit() ? `<details class="card ar-hidden"><summary>Deleted (${D.hidden.length}) · nothing is erased, bring any back</summary><ul class="rp-sups ar-list">${D.hidden.map((s) => `<li><div class="ar-row">${avatar(s.name)}<span class="rp-name"><strong>${esc(s.name)}</strong><span class="muted small">${esc([s.country, `Deleted ${fmtDate(s.hidden_at)}`, s.hidden_by ? `by ${s.hidden_by.split("@")[0]}` : ""].filter(Boolean).join(" · "))}</span></span>
+        <button class="btn" data-unhide="${esc(s.id)}">Bring back</button></div></li>`).join("")}</ul></details>` : ""}`;
+  $$("[data-hide]").forEach((b) => b.addEventListener("click", async () => {
+    const s = D.sup[b.dataset.hide];
+    if (!(await askYes(`Delete ${s.name}? It disappears from the app. Nothing is erased: its documents, FSVP records and FDA history are kept, and you can bring it back any time.`))) return;
+    b.disabled = true;
+    try { await setHidden([s.id], true); } catch (e) { b.disabled = false; toast(`Couldn't delete: ${e.message}`, 6000); return; }
+    route(); undoToast(`${s.name} deleted.`, async () => { await setHidden([s.id], false); route(); });
+  }));
+  $("#ar-hide-all")?.addEventListener("click", async (e) => {
+    if (!(await askYes(`Delete all ${list.length} archived suppliers? They disappear from the app. Nothing is erased, and you can bring any of them back any time.`))) return;
+    e.target.disabled = true;
+    const ids = list.map((s) => s.id);
+    try { await setHidden(ids, true); } catch (err) { e.target.disabled = false; toast(`Couldn't delete: ${err.message}`, 6000); return; }
+    route(); undoToast(`${ids.length} archived suppliers deleted.`, async () => { await setHidden(ids, false); route(); });
+  });
+  $$("[data-unhide]").forEach((b) => b.addEventListener("click", async () => {
+    b.disabled = true; const s = D.sup[b.dataset.unhide];
+    try { await setHidden([s.id], false); toast(`${s.name} is back in Archived.`); route(); } catch (e) { b.disabled = false; toast(`Couldn't bring it back: ${e.message}`, 6000); }
+  }));
   $$("[data-restore]").forEach((b) => b.addEventListener("click", async () => {
     b.disabled = true;
     const s = D.sup[b.dataset.restore];
@@ -4590,6 +4612,21 @@ async function refreshAfterRestore(s) {
   await loadSupplierMenu();
   toast(error ? `${s.name} restored. The FDA check didn't run — use "Check FDA now" on its page.` : `${s.name} restored with its latest FDA data.`, 6000);
   if (/^#\/(archived|home)/.test(location.hash) || new RegExp(`^#/suppliers/${s.id}`).test(location.hash)) route();
+}
+
+// "Delete" = delete from view. Only archived suppliers can be deleted; they stay archived with every record kept,
+// and Bring back returns them to Archived (Restore from there to monitor again).
+async function setHidden(ids, on) {
+  await q(sb.from("suppliers").update(on ? { hidden_at: new Date().toISOString(), hidden_by: me?.email ?? null } : { hidden_at: null, hidden_by: null }).in("id", ids));
+  await loadSupplierMenu();
+}
+function hiddenBanner(s) {
+  setTimeout(() => $("#hid-back")?.addEventListener("click", async (e) => {
+    e.target.disabled = true;
+    try { await setHidden([s.id], false); await setArchived(s.id, false); toast(`${s.name} is back. Refreshing its FDA data…`, 20000); route(); await refreshAfterRestore(s); }
+    catch (err) { e.target.disabled = false; toast(`Couldn't bring it back: ${err.message}`, 6000); }
+  }));
+  return `<div class="card ar-banner"><strong>${esc(s.name)} was deleted ${fmtDate(s.hidden_at)}.</strong> Nothing was erased. ${canEdit() ? `<button class="primary" id="hid-back">Bring back and monitor</button>` : ""}</div>`;
 }
 // ---------- Supplier type-ahead (Dec 1) ----------
 // Live suggestions for (1) the left-panel "Search suppliers" box and (2) the "Supplier name" field on Add a supplier.
@@ -4658,7 +4695,7 @@ async function taLoadItems() {
 function taLocal(q) {
   const prods = TA_ITEMS ?? {};
   // Archived suppliers are still found (marked "Archived"), so nothing seems to vanish from search.
-  return [...MENU_SUPS, ...MENU_ARCH].filter((s) => !CO || s.company_id === CO)
+  return [...MENU_SUPS, ...MENU_ARCH, ...MENU_HIDDEN].filter((s) => !CO || s.company_id === CO)
     .map((s) => ({ s, score: taScore(s, q, prods[s.id] ?? taNorm(s.products)) }))
     .filter((x) => x.score > 0)
     .sort((a, b) => b.score - a.score || a.s.name.localeCompare(b.s.name))
@@ -4684,6 +4721,7 @@ const taAlerts = (sid) => MENU_EVENTS.filter((e) => e.supplier_id === sid && !e.
 function taBadges(s, fdaTwin) {
   const st = { approved: "rp-ok", conditional: "rp-warn", watch: "rp-warn", pending: "rp-warn", hold: "rp-bad" }[s.fsvp_status] ?? "";
   const ev = taAlerts(s.id), rec = ev.filter((e) => e.source === "recall").length, serious = ev.some((e) => ["warning_letter", "import_refusal", "compliance_action", "import_alert"].includes(e.source));
+  if (s.hidden_at) return `<span class="rp-pill">Deleted · can bring back</span>`;
   if (s.archived_at) return `<span class="rp-pill">Archived</span>`;
   return `<span class="rp-pill ${st}">${esc(STATUS_LABEL[s.fsvp_status] ?? s.fsvp_status)}</span>`
     + (serious ? `<span class="rp-pill rp-bad">FDA action</span>` : rec ? `<span class="rp-pill rp-warn">Recall history</span>` : "")
@@ -4724,7 +4762,7 @@ function supplierTypeahead(input, opts) {
     const { q, local, fda } = state;
     // Merge: an FDA firm whose FEI (or name + country) matches an app supplier is shown on that supplier's row instead.
     const firms = fda?.firms ?? [];
-    const twinOf = (f) => [...MENU_SUPS, ...MENU_ARCH].find((s) => (f.fei && String(s.fei_number ?? "") === String(f.fei)) || (taNorm(s.name) === taNorm(f.name) && (!f.country || !s.country || [s.country, COUNTRY_NAME[s.country]].map(taNorm).includes(taNorm(f.country)))));
+    const twinOf = (f) => [...MENU_SUPS, ...MENU_ARCH, ...MENU_HIDDEN].find((s) => (f.fei && String(s.fei_number ?? "") === String(f.fei)) || (taNorm(s.name) === taNorm(f.name) && (!f.country || !s.country || [s.country, COUNTRY_NAME[s.country]].map(taNorm).includes(taNorm(f.country)))));
     const twins = new Set(), fdaOnly = [];
     for (const f of firms) { const t = twinOf(f); if (t) twins.add(t.id); else fdaOnly.push(f); }
     fdaOnly.sort((a, b) => (b.inspections + b.recalls) - (a.inspections + a.recalls)); // most FDA activity first
@@ -4849,11 +4887,11 @@ const taCountryCode = (c) => { if (!c) return ""; if (/^[A-Z]{2}$/i.test(c)) ret
 function wireIdLookup(form) {
   const f = form.elements, box = $("#sn-fda", form);
   const note = (html, warn = false) => { if (!box) return; box.innerHTML = `<div class="sn-fda-row"><span class="ta-fda-ic" aria-hidden="true">${warn ? "!" : "ID"}</span><div class="ta-main">${html}</div></div>`; box.classList.remove("hidden"); };
-  const all = () => [...MENU_SUPS, ...MENU_ARCH];
+  const all = () => [...MENU_SUPS, ...MENU_ARCH, ...MENU_HIDDEN];
   const nameFree = () => !f.name.value.trim() || !f.name.readOnly && !form.dataset.fda && !f.name.dataset.touched;
   f.name.addEventListener("input", () => { f.name.dataset.touched = f.name.value.trim() ? "1" : ""; });
   let tFei = 0, tDuns = 0, seq = 0;
-  const offerOpen = (s, how) => note(`<strong>${esc(s.name)}</strong> is already in the app (same ${how}${s.archived_at ? ", archived" : ""}).
+  const offerOpen = (s, how) => note(`<strong>${esc(s.name)}</strong> is already in the app (same ${how}${s.hidden_at ? ", deleted from view — open it to bring it back" : s.archived_at ? ", archived" : ""}).
       <div class="ta-actions"><button type="button" class="btn primary" data-open-sup="${esc(s.id)}">Open it</button></div>`);
   form.addEventListener("click", (e) => { const b = e.target.closest("[data-open-sup]"); if (b) go(`#/suppliers/${b.dataset.openSup}`); });
   f.fei_number?.addEventListener("input", () => {
