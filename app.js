@@ -2016,7 +2016,7 @@ function healthCard(rows) {
 
 // Quiet refresh: every 2 hours (and when the tab comes back after a while) re-check sign-in, re-load the
 // current screen's data unless someone is typing, and offer a reload when a newer app version is published.
-const APP_VERSION = "2026.12.02-2";
+const APP_VERSION = "2026.12.02-4";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
@@ -2420,7 +2420,7 @@ function openAddSupplier(prefill = {}) {
   const m = document.createElement("div");
   m.className = "modal sn-modal";
   m.innerHTML = `<div class="card modal-card sn-card" role="dialog" aria-modal="true" aria-labelledby="sn-title">
-    <div class="sn-top"><h2 id="sn-title">Add a supplier</h2><button type="button" class="sn-x" aria-label="Close">✕</button></div>
+    <div class="sn-top"><h2 id="sn-title">Search supplier</h2><button type="button" class="sn-x" aria-label="Close">✕</button></div>
     <p class="muted small sn-help">For a foreign supplier that isn't in NetSuite. NetSuite suppliers appear on their own after the nightly sync, so don't add those here.</p>
     <form id="sn-form" class="form-grid">
       ${act.length > 1 ? `<label>Company<select name="company_id" required>${opts([["", "— choose —"], ...act.map((c) => [c.id, c.name])], CO ?? "")}</select></label>` : ""}
@@ -2432,8 +2432,9 @@ function openAddSupplier(prefill = {}) {
       <label>DUNS (if known)<input name="duns"></label>
       <label>Contact name<input name="contact_name"></label>
       <label class="wide">Contact email<input type="email" name="contact_email"></label>
-      <div class="wide sn-actions"><button type="button" class="sn-cancel">Cancel</button><button class="primary" type="submit">Add supplier</button></div>
-    </form></div>`;
+      <div class="wide sn-actions"><button type="button" class="sn-cancel">Cancel</button><button class="primary" type="submit">Search supplier</button></div>
+    </form>
+    <div id="sn-step2" class="hidden"></div></div>`;
   document.body.appendChild(m);
   document.body.classList.add("sn-open");
   requestAnimationFrame(() => m.classList.add("in"));
@@ -2459,28 +2460,79 @@ function openAddSupplier(prefill = {}) {
   m.addEventListener("mousedown", (e) => { if (e.target === m) close(); }); // click the faded background to close
   $(".sn-x", m).onclick = close; $(".sn-cancel", m).onclick = close;
   wireSupplierNameTypeahead(form, prefill); // live suggestions from the app and FDA records (0j_typeahead.js)
+  wireIdLookup(form); // FEI or DUNS typed without a name → fill the rest for the user (0j_typeahead.js)
   setTimeout(() => form.elements.name.focus(), 60);
+  // Step 1 "Search supplier" → step 2: FDA facilities for this supplier, ticked when they're clearly the same company.
+  // The user keeps the ones to monitor; the supplier and the ticked facilities are saved together (Marcus, Dec 2).
+  const step2 = $("#sn-step2", m);
+  let picked = null;
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     const d = formData(form);
     const company_id = d.company_id || coForNew();
     if (!company_id) return toast("Pick a company.");
-    const row = { company_id, name: d.name.trim(), country: d.country.trim().toUpperCase(), address: d.address || null, supplier_type: "unknown" /* "What kind of supplier?" removed from the form (Marcus, Dec 1) */,
-      fei_number: d.fei_number ? Number(String(d.fei_number).replace(/\D/g, "")) : null, duns: d.duns || null, contact_name: d.contact_name || null,
-      contact_email: d.contact_email || null, products: null /* "What they supply" removed (Marcus, Dec 1) */, fsvp_status: "pending", source: "manual", notes: form.dataset.fda ? `Added by hand (not in NetSuite). Name, FEI and address taken from FDA records (${form.dataset.fda}).` : "Added by hand (not in NetSuite)" };
-    const btn = form.querySelector("button[type=submit]"); btn.disabled = true;
-    let s;
-    try { [s] = await q(sb.from("suppliers").insert(row).select()); } catch (err) { btn.disabled = false; toast(`Couldn't add the supplier: ${err.message}`, 6000); return; }
-    close();
-    toast("Supplier added. Pulling its FDA data…", 30000);
-    // Run the FDA check right away for this supplier: inspections, 483s, warning letters and refusals (by FEI),
-    // recalls (by name), and FEI suggestions if no FEI was entered.
-    const { error } = await sb.functions.invoke("fda-monitor", { body: { supplier_id: s.id } });
-    await syncFacilitiesFromFda(s.id, { force: true }); // its plants, straight from FDA (0k_facilities.js)
-    toast(error ? "Supplier added. The FDA check didn't run — use \"Check FDA now\" on its page." : "Supplier added and checked against FDA.", 6000);
-    await loadSupplierMenu();
-    go(`#/suppliers/${s.id}/overview`);
+    if (!String(d.name ?? "").trim()) return form.elements.name.focus();
+    const country = String(d.country ?? "").trim().toUpperCase();
+    const fei = String(d.fei_number ?? "").replace(/\D/g, "");
+    const row = { company_id, name: d.name.trim(), country, address: d.address || null, supplier_type: "unknown" /* removed from the form (Marcus, Dec 1) */,
+      fei_number: fei ? Number(fei) : null, duns: d.duns || null, contact_name: d.contact_name || null,
+      contact_email: d.contact_email || null, products: null /* removed (Marcus, Dec 1) */, fsvp_status: "pending", source: "manual", notes: form.dataset.fda ? `Added by hand (not in NetSuite). Name, FEI and address taken from FDA records (${form.dataset.fda}).` : "Added by hand (not in NetSuite)" };
+    form.classList.add("hidden"); step2.classList.remove("hidden");
+    $("#sn-title", m).textContent = "Pick facilities to monitor";
+    step2.innerHTML = `<p class="muted"><span class="ta-spin" aria-hidden="true"></span> Searching FDA records for ${esc(row.name)}…</p>`;
+    // FDA facilities: by name (+ country) and by the FEI if one was given. Only firms with an FEI can be monitored.
+    const [byName, byFei] = await Promise.all([taFda(row.name.replace(/\(.*?\)/g, " ") + " ", country || null), fei ? taFda(fei, null) : Promise.resolve({ firms: [] })]);
+    const seen = new Set();
+    const firms = [...(byFei.firms ?? []), ...(byName.firms ?? [])].filter((x) => x.fei && !seen.has(String(x.fei)) && seen.add(String(x.fei)));
+    const strong = (x) => (fei && String(x.fei) === fei) || facSameFirm(row, x);
+    firms.sort((a, b) => strong(b) - strong(a) || (b.inspections + b.recalls) - (a.inspections + a.recalls));
+    const failed = byName.error || byFei.error;
+    step2.innerHTML = `<p class="muted small">FDA facilities that match <strong>${esc(row.name)}</strong>${country ? ` in ${esc(COUNTRY_NAME[country] ?? country)}` : ""}. The ones that are clearly the same company are already ticked. Tick every facility you want to monitor.</p>
+      ${failed ? `<div class="ta-note ta-warn">FDA records ${failed === "timeout" ? "took too long" : "aren't available right now"}. You can still save the supplier and add facilities later.</div>` : ""}
+      ${firms.length ? `<div class="sn-facs" role="group" aria-label="Suggested facilities">${firms.map((x, i) => `<label class="sn-fac ${strong(x) ? "is-strong" : ""}"><input type="checkbox" name="fac" value="${i}" ${strong(x) ? "checked" : ""}>
+          <span class="ta-main"><strong>${esc(x.name)}</strong><span class="ta-meta">${esc([x.city, x.country, `FEI ${x.fei}`].filter(Boolean).join(" · "))}</span></span>
+          <span class="ta-badges">${strong(x) ? `<span class="rp-pill rp-ok">Best match</span>` : ""}${taFdaBadges(x)}</span></label>`).join("")}</div>
+        <div class="sn-fac-tools"><button type="button" class="link" data-all>Select all</button> · <button type="button" class="link" data-none>Clear</button> <span class="muted small" id="sn-count"></span></div>`
+      : failed ? "" : `<div class="ta-note">FDA has no inspected facility that matches this name. You can still monitor the supplier: the weekly FDA check watches its recalls, and facilities can be added later.</div>`}
+      <div class="sn-actions"><button type="button" data-back>Back</button><button type="button" class="primary" data-save></button></div>`;
+    const boxes = $$("input[name=fac]", step2), save = $("[data-save]", step2);
+    const count = () => { const n = boxes.filter((b) => b.checked).length; save.textContent = n ? `Monitor supplier + ${n} ${n === 1 ? "facility" : "facilities"}` : "Monitor supplier"; const c = $("#sn-count", step2); if (c) c.textContent = `${n} of ${boxes.length} selected`; };
+    boxes.forEach((b) => b.addEventListener("change", count)); count();
+    $("[data-all]", step2)?.addEventListener("click", () => { boxes.forEach((b) => (b.checked = true)); count(); });
+    $("[data-none]", step2)?.addEventListener("click", () => { boxes.forEach((b) => (b.checked = false)); count(); });
+    $("[data-back]", step2).onclick = () => { step2.classList.add("hidden"); form.classList.remove("hidden"); $("#sn-title", m).textContent = "Search supplier"; };
+    save.onclick = async () => {
+      save.disabled = true;
+      const chosen = boxes.filter((b) => b.checked).map((b) => firms[+b.value]);
+      // Clear matches left unticked are stored as archived, so the automatic FDA sync never adds them back.
+      const declined = firms.filter((x, i) => strong(x) && !boxes[i].checked);
+      let s;
+      try { [s] = await q(sb.from("suppliers").insert(row).select()); } catch (err) { save.disabled = false; toast(`Couldn't add the supplier: ${err.message}`, 6000); return; }
+      const facRow = (x, archived) => ({ supplier_id: s.id, name: x.name, city: x.city ?? null, country: taCountryCode(x.country) || country || null, address: x.full_address ?? x.address ?? null,
+        fei_number: Number(x.fei), fda_locked: true, fda_source: `Picked from FDA records (FEI ${x.fei}, ${today()})`, ...(archived ? { archived_at: new Date().toISOString(), archived_by: me?.email ?? null, notes: "Not monitored (left unticked when the supplier was added)" } : {}) });
+      const facRows = [...chosen.map((x) => facRow(x, false)), ...declined.map((x) => facRow(x, true))];
+      if (facRows.length) { try { await q(sb.from("supplier_facilities").insert(facRows)); } catch (err) { toast(`Supplier saved, but the facilities couldn't be: ${err.message}`, 7000); } }
+      FAC_SYNCED.add(s.id); // the user just chose; no automatic additions this session
+      close();
+      toast(`Monitoring ${s.name}${chosen.length ? ` and ${chosen.length} ${chosen.length === 1 ? "facility" : "facilities"}` : ""}. Pulling its FDA data…`, 30000);
+      const { error } = await sb.functions.invoke("fda-monitor", { body: { supplier_id: s.id } });
+      toast(error ? "Supplier saved. The FDA check didn't run — use \"Check FDA now\" on its page." : "Supplier saved and checked against FDA.", 6000);
+      await loadSupplierMenu();
+      go(`#/suppliers/${s.id}/overview`);
+    };
   });
+}
+
+// Same rule as fda-monitor's sameFirm (v12): the supplier's FEI, or same country + same first distinctive word,
+// every supplier word in the FDA name, at most one extra word.
+const FAC_NOISE = /^(LTD|LTDA|INC|LLC|SA|SAC|SARL|SRL|SPA|AG|GMBH|BV|NV|CV|PLC|PTE|PVT|PRIVATE|PUBLIC|CO|CORP|CORPORATION|COMPANY|LIMITED|LDA|GROUP|THE|AND|DE|DA|DO|DOS|DAS|DEL|LA|LAS|LOS|EL|LE|ET|E|Y|OF|FILHOS|KONINKLIJKE|COMERCIO|PRODUTOS|ALIMENTARES|INDUSTRIA|INDUSTRIAL)$/;
+const facSig = (n) => String(n ?? "").replace(/\(.*?\)/g, " ").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z0-9 ]/g, " ").split(/\s+/).filter((w) => w.length > 1 && !FAC_NOISE.test(w));
+function facSameFirm(s, x) {
+  if (x.fei && s.fei_number && String(x.fei) === String(s.fei_number)) return true;
+  const cc = taCountryCode(x.country);
+  if (!x.fei || !s.country || cc !== s.country) return false;
+  const a = facSig(s.name), b = facSig(x.name);
+  return !!(a.length && b.length && a[0] === b[0] && a.every((w) => b.includes(w)) && b.filter((w) => !a.includes(w)).length <= 1);
 }
 // ---------- FSVP Monitoring: every supplier + item pair is its own compliance unit (21 CFR 1.504–1.508) ----------
 // Table of pairs → right-hand drawer with readiness, risk score, hazard analysis, verification + COAs,
@@ -4626,7 +4678,7 @@ function supplierTypeahead(input, opts) {
     const nothing = !local.length && fda && !fdaOnly.length;
     box.innerHTML = nothing
       ? `<div class="ta-empty" role="status"><strong>No matching suppliers found</strong><span class="muted small">Check the spelling, or try the FEI, city or a product.</span>
-          <div class="ta-actions">${canEdit() && opts.addHref ? `<a class="btn primary" href="${esc(opts.addHref(input.value.trim()))}" data-ta-add>+ Add new supplier</a>` : ""}<button type="button" class="btn" data-ta-clear>Clear search</button></div></div>`
+          <div class="ta-actions">${canEdit() && opts.addHref ? `<a class="btn primary" href="${esc(opts.addHref(input.value.trim()))}" data-ta-add>Search supplier</a>` : ""}<button type="button" class="btn" data-ta-clear>Clear search</button></div></div>`
       : `${opts.local === false ? "" : `<div role="group" aria-label="Existing suppliers in app"><div class="ta-head">Existing suppliers in app</div>${localHtml || `<div class="ta-note">No app suppliers match.</div>`}</div>`}
          <div role="group" aria-label="Matching FDA records"><div class="ta-head">Matching FDA records</div>${fdaHtml}${fdaState}</div>`;
     box.classList.remove("hidden"); input.setAttribute("aria-expanded", "true");
@@ -4719,6 +4771,52 @@ function wireSupplierNameTypeahead(form, prefill = {}) {
   for (const [k, field] of [["name", "name"], ["fei", "fei_number"], ["country", "country"], ["address", "address"]]) if (prefill[k] && f[field] && !f[field].value) f[field].value = prefill[k];
 }
 const taCountryCode = (c) => { if (!c) return ""; if (/^[A-Z]{2}$/i.test(c)) return c.toUpperCase(); const hit = Object.entries(COUNTRY_NAME).find(([, n]) => taNorm(n) === taNorm(c)); return hit?.[0] ?? ""; };
+
+// ---------- Fill the form from an FEI or DUNS (Marcus, Dec 2) ----------
+// When the user types an FDA FEI or a DUNS number before a name, the app works out which supplier they mean:
+//   · FEI  → a supplier already in the app with that FEI (offer to open it), else FDA's record for that FEI, which
+//            fills name, country and address and locks them (same as picking it from the suggestions).
+//   · DUNS → a supplier already in the app with that DUNS. FDA's public data can't be searched by DUNS, so if no app
+//            supplier has it, the user is told to type the name instead. Nothing is guessed.
+function wireIdLookup(form) {
+  const f = form.elements, box = $("#sn-fda", form);
+  const note = (html, warn = false) => { if (!box) return; box.innerHTML = `<div class="sn-fda-row"><span class="ta-fda-ic" aria-hidden="true">${warn ? "!" : "ID"}</span><div class="ta-main">${html}</div></div>`; box.classList.remove("hidden"); };
+  const all = () => [...MENU_SUPS, ...MENU_ARCH];
+  const nameFree = () => !f.name.value.trim() || !f.name.readOnly && !form.dataset.fda && !f.name.dataset.touched;
+  f.name.addEventListener("input", () => { f.name.dataset.touched = f.name.value.trim() ? "1" : ""; });
+  let tFei = 0, tDuns = 0, seq = 0;
+  const offerOpen = (s, how) => note(`<strong>${esc(s.name)}</strong> is already in the app (same ${how}${s.archived_at ? ", archived" : ""}).
+      <div class="ta-actions"><button type="button" class="btn primary" data-open-sup="${esc(s.id)}">Open it</button></div>`);
+  form.addEventListener("click", (e) => { const b = e.target.closest("[data-open-sup]"); if (b) go(`#/suppliers/${b.dataset.openSup}`); });
+  f.fei_number?.addEventListener("input", () => {
+    clearTimeout(tFei);
+    tFei = setTimeout(async () => {
+      const fei = f.fei_number.value.replace(/\D/g, "");
+      if (fei.length < 6 || fei.length > 10 || !nameFree()) return;
+      const mine = all().find((s) => String(s.fei_number ?? "") === fei);
+      if (mine) return offerOpen(mine, "FEI");
+      const my = ++seq;
+      note(`<span class="ta-spin" aria-hidden="true"></span> Looking up FEI ${esc(fei)} at FDA…`);
+      const r = await taFda(fei, null);
+      if (my !== seq || f.fei_number.value.replace(/\D/g, "") !== fei) return;
+      if (r.error) return note(`FDA records ${r.error === "timeout" ? "took too long" : "aren't available right now"}. Type the supplier name instead.`, true);
+      const x = (r.firms ?? []).find((y) => String(y.fei) === fei);
+      if (!x) return note(`FDA has no firm with FEI ${esc(fei)}. Check the number, or type the supplier name.`, true);
+      lockFromFda(form, x);
+      toast(`Filled in from FDA using FEI ${fei}.`);
+    }, 400);
+  });
+  f.duns?.addEventListener("input", () => {
+    clearTimeout(tDuns);
+    tDuns = setTimeout(() => {
+      const duns = f.duns.value.replace(/\D/g, "");
+      if (duns.length !== 9 || !nameFree()) return;
+      const mine = all().find((s) => String(s.duns ?? "").replace(/\D/g, "") === duns);
+      if (mine) return offerOpen(mine, "DUNS");
+      note(`No supplier in the app has DUNS ${esc(duns)}. FDA's public data can't be searched by DUNS, so type the supplier name or its FDA FEI to fill the rest.`, true);
+    }, 400);
+  });
+}
 // ---------- Facilities (plants) per supplier (Dec 1) ----------
 // Table supplier_facilities (migration 20261201c). One supplier can have several plants, each with its own FDA FEI and
 // FFR registration. Kept out of the way until needed:
