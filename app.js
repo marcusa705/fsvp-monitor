@@ -2023,7 +2023,7 @@ function healthCard(rows) {
 
 // Quiet refresh: every 2 hours (and when the tab comes back after a while) re-check sign-in, re-load the
 // current screen's data unless someone is typing, and offer a reload when a newer app version is published.
-const APP_VERSION = "2026.12.02-11";
+const APP_VERSION = "2026.12.02-12";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
@@ -2293,7 +2293,7 @@ const FDA_TILES = [
   { key: "inspection", label: "Inspections", srcs: ["inspection"], how: "fei" },
   { key: "citation", label: "Form 483 citations", srcs: ["citation"], how: "fei" },
   { key: "warning", label: "Warning letters & compliance actions", srcs: ["warning_letter", "compliance_action"], how: "fei" },
-  { key: "refusal", label: "Import refusals", srcs: ["import_refusal"], how: "fei" },
+  { key: "refusal", label: "Import refusals", srcs: ["import_refusal"], how: "fei+name" },
   { key: "alert", label: "Import alerts", srcs: ["import_alert"], how: "manual" },
   { key: "recall", label: "Recalls", srcs: ["recall"], how: "name" },
 ];
@@ -2322,11 +2322,12 @@ function fdaTiles(s, events, links) {
   const all = events.filter((e) => e.supplier_id === s.id && !e.match_rejected);
   const tiles = FDA_TILES.map((t) => {
     const evs = all.filter((e) => t.srcs.includes(e.source)).sort((a, b) => (b.event_date ?? "").localeCompare(a.event_date ?? ""));
-    const notChecked = t.how === "fei" ? !feis.length : t.how === "manual" ? !s.import_alert_checked_at : false;
+    const notChecked = t.how === "fei" ? !feis.length : t.how === "fei+name" ? false : t.how === "manual" ? !s.import_alert_checked_at : false;
     const tone = notChecked && !evs.length ? "none" : tileTone(t, evs);
     const latest = evs[0];
     const recentN = evs.filter((e) => within3y(e.event_date)).length;
-    const cover = t.how === "fei" ? (feis.length ? `Checked daily by FEI${s.last_checked_at ? " · last " + fmtDate(s.last_checked_at) : ""}` : "Not checked — needs an FEI number")
+    const cover = t.how === "fei+name" ? `Checked daily by ${feis.length ? "FEI and " : ""}company name${s.last_checked_at ? " · last " + fmtDate(s.last_checked_at) : ""}`
+      : t.how === "fei" ? (feis.length ? `Checked daily by FEI${s.last_checked_at ? " · last " + fmtDate(s.last_checked_at) : ""}` : "Not checked — needs an FEI number")
       : t.how === "name" ? `Checked daily by company name${s.last_checked_at ? " · last " + fmtDate(s.last_checked_at) : ""}`
       : s.import_alert_checked_at ? `Checked ${fmtDate(s.import_alert_checked_at)}${s.import_alert_checked_by ? " by " + s.import_alert_checked_by : ""}` : "Not checked yet";
     return { t, evs, tone, latest, recentN, cover, review: evs.some((e) => e.needs_match_review) };
@@ -4739,6 +4740,7 @@ function taFdaBadges(f) {
   const out = [];
   if (f.recalls) out.push(`<span class="rp-pill ${f.worst_recall === "Class I" ? "rp-bad" : "rp-warn"}">${f.recalls} recall${f.recalls === 1 ? "" : "s"}${f.worst_recall ? ` · ${esc(f.worst_recall)}` : ""}</span>`);
   if (f.inspections) out.push(`<span class="rp-pill ${/OAI|Official/i.test(f.last_classification ?? "") ? "rp-bad" : /VAI|Voluntary/i.test(f.last_classification ?? "") ? "rp-warn" : "rp-ok"}">${f.inspections} inspection${f.inspections === 1 ? "" : "s"}${taCls(f) ? ` · ${taCls(f)}` : ""}</span>`);
+  if (f.refusals) out.push(`<span class="rp-pill rp-bad">${f.refusals} import refusal${f.refusals === 1 ? "" : "s"}</span>`);
   return out.join("") || `<span class="rp-pill">FDA record</span>`;
 }
 
