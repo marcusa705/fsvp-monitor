@@ -1226,3 +1226,13 @@ label.fda-lock::after { content: "🔒 From FDA"; display: inline-block; margin-
 .sn-fac .ta-main { display: flex; flex-direction: column; }
 .sn-fac .ta-badges .rp-pill { font-size: 11px; text-transform: none; }
 .sn-fac-tools { margin-bottom: var(--space-3); }
+/* Dashboard: FDA data health (Dec 2) */
+.fda-health { margin-top: var(--space-4); }
+.hl-row { display: flex; align-items: flex-start; gap: var(--space-3); }
+.hl-main { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.hl-dot { width: 12px; height: 12px; border-radius: 50%; margin-top: 5px; flex: none; }
+.hl-ok { background: #10B981; box-shadow: 0 0 0 4px #D1FAE5; animation: hl-pulse 2.4s ease-in-out infinite; }
+.hl-warn { background: #F59E0B; box-shadow: 0 0 0 4px #FEF3C7; }
+.hl-bad { background: #DC2626; box-shadow: 0 0 0 4px #FEE2E2; }
+.hl-wait { background: #94A3B8; animation: hl-pulse 1s ease-in-out infinite; }
+@keyframes hl-pulse { 50% { opacity: .45; } }

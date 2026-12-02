@@ -2016,7 +2016,7 @@ function healthCard(rows) {
 
 // Quiet refresh: every 2 hours (and when the tab comes back after a while) re-check sign-in, re-load the
 // current screen's data unless someone is typing, and offer a reload when a newer app version is published.
-const APP_VERSION = "2026.12.02-4";
+const APP_VERSION = "2026.12.02-7";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
@@ -2240,7 +2240,7 @@ function paintSupplierMenu() {
   box.innerHTML = shown.map((s) => { const sc = supplierScore(s, MENU_EVENTS, MENU_LINKS); const n = items(s.id);
     return `<div class="sm-row">${canEdit() ? `<span class="sm-arch" aria-hidden="true">${ARCHIVE_ICON}<span>Archive</span></span>` : ""}<a href="#/suppliers/${s.id}" class="sm-sup ${s.id === activeId ? "active" : ""}" data-sid="${s.id}" draggable="false" title="${esc(s.name)}">
       <span class="av-wrap">${avatar(s.name)}<span class="sm-dot sm-${sc.band}" title="FDA score ${sc.score}% (${SCORE_WORD[sc.band]})" aria-label="FDA score ${sc.score}%"></span></span>
-      <span class="sm-text"><span class="sm-name">${esc(s.name)}</span><span class="sm-desc">${esc([s.country, STATUS_LABEL[s.fsvp_status]].filter(Boolean).join(" · "))}</span></span></a></div>`; }).join("")
+      <span class="sm-text"><span class="sm-name">${esc(s.name)}</span><span class="sm-desc">${esc([s.country, ["watch", "hold"].includes(s.fsvp_status) ? STATUS_LABEL[s.fsvp_status] : "Monitoring"].filter(Boolean).join(" · "))}</span></span></a></div>`; }).join("")
     || `<div class="muted small sm-empty">${MENU_SUPS.length ? "No supplier matches" : "No suppliers yet"}</div>`;
   let pager = $("#sm-pager");
   if (!pager) { pager = document.createElement("div"); pager.id = "sm-pager"; pager.className = "sm-pager"; }
@@ -4112,8 +4112,63 @@ async function homePage() {
       <div class="tcard ${red ? "t-bad" : ""}"><span class="tn">${red}</span><span class="tl">Blocked</span></div>
       <div class="tcard ${openA ? "t-warn" : ""}"><span class="tn">${openA}</span><span class="tl">FDA alerts</span></div>
     </div>
+    <section class="card fda-health" id="fda-health" aria-live="polite">${fdaHealthHtml({ state: "checking" })}</section>
     <div class="home-tiles hidden">${tiles.map(([h, t]) => `<a class="home-tile" href="${h}"><span class="ht-ic">${ICON[h] ?? "•"}</span><span>${esc(t)}</span></a>`).join("")}</div>`;
+  startFdaHealth(D);
 }
+
+// ---------- FDA data health (Dashboard, Dec 2) ----------
+// Two signals, both real: (1) a live round trip to FDA through the FDA cowboy (an FEI lookup, timed), repeated every
+// 5 minutes while the Dashboard is open; (2) the last weekly FDA check from monitor_runs. Green = FDA answered and the
+// weekly check ran in the last 8 days without errors; amber = FDA slow/partial or the weekly check is late/partial;
+// red = FDA didn't answer.
+let FDA_HEALTH_TIMER = 0;
+const FDA_HEALTH_EVERY = 5 * 60 * 1000;
+function fdaHealthHtml(h) {
+  const dot = { checking: "hl-wait", ok: "hl-ok", warn: "hl-warn", bad: "hl-bad" }[h.state];
+  const title = { checking: "Checking FDA connection…", ok: "FDA data is live", warn: "FDA data: needs a look", bad: "FDA isn't answering" }[h.state];
+  const run = h.run;
+  const runLine = !run ? "FDA data hasn't been refreshed yet."
+    : `Last FDA data refresh ${fmtDateTime(run.finished_at ?? run.started_at)} · ${run.suppliers_checked ?? 0} ${run.suppliers_checked === 1 ? "supplier" : "suppliers"} · ${run.new_events ?? 0} new FDA records${run.status === "partial" ? " · some sources had errors" : ""}${!run.finished_at ? " · still running" : ""}`;
+  return `<div class="hl-row"><span class="hl-dot ${dot}" aria-hidden="true"></span><div class="hl-main"><strong>${title}</strong>
+      <div class="muted small">${h.state === "checking" ? "Asking FDA for a test record…" : esc(h.ping ?? "")}</div>
+      ${h.state === "checking" && !run ? "" : `<div class="muted small">${esc(runLine)}</div>`}
+      <div class="muted small">Next full refresh (all suppliers): ${esc(nextFdaRun())} · connection rechecked every 5 minutes${h.at ? ` · last ${new Date(h.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}</div></div>
+    <button type="button" class="link" id="fda-health-now">Check now</button></div>`;
+}
+// The weekly FDA check runs Tuesdays at 6:17 AM Eastern (pg_cron "17 11 * * 2" UTC).
+function nextFdaRun() {
+  const d = new Date(); const t = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 11, 17));
+  while (t.getUTCDay() !== 2 || t <= d) t.setUTCDate(t.getUTCDate() + 1);
+  return t.toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+}
+async function checkFdaHealth(D) {
+  const box = $("#fda-health"); if (!box) return;
+  box.innerHTML = fdaHealthHtml({ state: "checking", run: box._run });
+  // A different real FEI each time (the app's facilities/suppliers), so FDA itself is asked rather than a cache.
+  const feis = [...new Set([...(D.facilities ?? []).map((f) => f.fei_number), ...[...MENU_SUPS, ...MENU_ARCH].map((s) => s.fei_number)].filter(Boolean).map(String))];
+  const fei = feis.length ? feis[Math.floor(Date.now() / FDA_HEALTH_EVERY) % feis.length] : "3004306116";
+  TA_FDA_CACHE.delete(`${fei}|`);
+  const t0 = performance.now();
+  const [r, runs] = await Promise.all([taFda(fei, null), sb.from("monitor_runs").select("*").order("started_at", { ascending: false }).limit(1).then((x) => x.data ?? [], () => [])]);
+  const ms = Math.round(performance.now() - t0), run = runs[0] ?? null;
+  box._run = run;
+  if (!box.isConnected) return;
+  const answered = !r.error, found = (r.firms ?? []).some((f) => String(f.fei) === fei);
+  const slow = (r.notes ?? []).some((n) => /timeout|rate_limited|unavailable/.test(n));
+  const ageDays = run ? (Date.now() - new Date(run.finished_at ?? run.started_at)) / 864e5 : 99;
+  const runOk = run && run.finished_at && run.status === "ok" && ageDays <= 8;
+  const state = !answered ? "bad" : slow || !runOk ? "warn" : "ok";
+  const ping = !answered ? `No answer from FDA (${r.error === "timeout" ? "timed out" : r.error}). The app keeps working; FDA data will refresh when it's back.`
+    : `FDA answered in ${(ms / 1000).toFixed(1)} s${found ? ` (test record FEI ${fei} found)` : ""}${slow ? " · one FDA source was slow or busy" : ""}.`;
+  box.innerHTML = fdaHealthHtml({ state, ping, run, at: Date.now() });
+}
+function startFdaHealth(D) {
+  clearInterval(FDA_HEALTH_TIMER);
+  checkFdaHealth(D);
+  FDA_HEALTH_TIMER = setInterval(() => { if ($("#fda-health")) checkFdaHealth(D); else clearInterval(FDA_HEALTH_TIMER); }, FDA_HEALTH_EVERY);
+}
+document.addEventListener("click", (e) => { if (e.target.id === "fda-health-now") loadAll().then(checkFdaHealth); });
 
 // ---------- Reporting (admins only — the same check that guards Admin controls) ----------
 async function reportingPageV1() { // superseded by the report library in 0h_reports.js; kept for reference
@@ -4410,7 +4465,7 @@ async function archiveSupplier(sid) {
   try { await setArchived(sid, true); } catch (e) { toast(`Couldn't archive: ${e.message}`, 6000); paintSupplierMenu(); return; }
   const viewing = new RegExp(`supplier(s/|=)${sid}`).test(location.hash);
   if (viewing) go("#/archived"); else route();
-  undoToast(`${s.name} archived.`, async () => { await setArchived(sid, false); route(); toast(`${s.name} restored.`); });
+  undoToast(`${s.name} archived.`, async () => { await setArchived(sid, false); route(); toast(`${s.name} restored.`); }); // undo within seconds: data is unchanged
 }
 
 // Swipe left to archive. Works with a finger, a mouse drag, or a Mac trackpad two-finger swipe (sent as sideways scroll).
@@ -4520,8 +4575,21 @@ async function archivedPage() {
   $$("[data-restore]").forEach((b) => b.addEventListener("click", async () => {
     b.disabled = true;
     const s = D.sup[b.dataset.restore];
-    try { await setArchived(s.id, false); toast(`${s.name} restored.`); route(); } catch (e) { b.disabled = false; toast(`Couldn't restore: ${e.message}`, 6000); }
+    try { await setArchived(s.id, false); toast(`${s.name} restored. Refreshing its FDA data…`, 20000); route(); } catch (e) { b.disabled = false; toast(`Couldn't restore: ${e.message}`, 6000); return; }
+    await refreshAfterRestore(s);
   }));
+}
+
+// After a restore, bring the supplier fully up to date: everything it had is back (nothing was deleted), and the FDA
+// cowboy re-checks it right away (inspections, 483s, refusals, recalls, FEI suggestions) and picks up any new facilities.
+async function refreshAfterRestore(s) {
+  const [{ error }] = await Promise.all([
+    sb.functions.invoke("fda-monitor", { body: { supplier_id: s.id } }).catch((e) => ({ error: e })),
+    syncFacilitiesFromFda(s.id, { force: true }),
+  ]);
+  await loadSupplierMenu();
+  toast(error ? `${s.name} restored. The FDA check didn't run — use "Check FDA now" on its page.` : `${s.name} restored with its latest FDA data.`, 6000);
+  if (/^#\/(archived|home)/.test(location.hash) || new RegExp(`^#/suppliers/${s.id}`).test(location.hash)) route();
 }
 // ---------- Supplier type-ahead (Dec 1) ----------
 // Live suggestions for (1) the left-panel "Search suppliers" box and (2) the "Supplier name" field on Add a supplier.
