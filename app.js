@@ -91,7 +91,7 @@ async function loadAll() {
   ]);
   // Facilities (plants) per supplier, Dec 1. A missing table or a failed load just means "no facilities" here.
   const facilities = await sb.from("supplier_facilities").select("*").order("name").then((r) => (r.error ? [] : r.data ?? []), () => []);
-  MENU_SUPS = suppliers.filter((x) => x.fsvp_status !== "not_required" && !x.archived_at); MENU_EVENTS = events; MENU_LINKS = links; // keeps the left-menu list and its score dots current
+  MENU_SUPS = suppliers.filter((x) => x.fsvp_status !== "not_required" && !x.archived_at); MENU_ARCH = suppliers.filter((x) => x.fsvp_status !== "not_required" && x.archived_at); MENU_EVENTS = events; MENU_LINKS = links; // keeps the left-menu list and its score dots current
   const D = filterToCompany({ suppliers, items, links, hazards, evals, verifs, cas, assur, docs, events, alerts, qis, due });
   // Voided records (entered in error, duplicates…) are kept forever but hidden from working views.
   D.voided = {};
@@ -2016,7 +2016,7 @@ function healthCard(rows) {
 
 // Quiet refresh: every 2 hours (and when the tab comes back after a while) re-check sign-in, re-load the
 // current screen's data unless someone is typing, and offer a reload when a newer app version is published.
-const APP_VERSION = "2026.12.02-1";
+const APP_VERSION = "2026.12.02-2";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
@@ -2208,7 +2208,7 @@ async function adminSetup() {
 }
 
 // ---------- Left menu: the suppliers we monitor, each opening its own tabs ----------
-let MENU_SUPS = [], MENU_EVENTS = [], MENU_LINKS = [];
+let MENU_SUPS = [], MENU_EVENTS = [], MENU_LINKS = [], MENU_ARCH = [];
 const SUP_DOT = { approved: "ok", conditional: "warn", watch: "warn", pending: "warn", hold: "bad" };
 async function loadSupplierMenu() {
   const [a, b, c] = await Promise.all([
@@ -2216,7 +2216,7 @@ async function loadSupplierMenu() {
     sb.from("fda_events").select("supplier_id,source,event_date,classification,needs_match_review,match_rejected"),
     sb.from("supplier_foods").select("supplier_id,manufacturer_fei,active,link_status"),
   ]);
-  MENU_SUPS = (a.data ?? []).filter((s) => !s.archived_at); MENU_EVENTS = b.data ?? []; MENU_LINKS = c.data ?? [];
+  MENU_SUPS = (a.data ?? []).filter((s) => !s.archived_at); MENU_ARCH = (a.data ?? []).filter((s) => s.archived_at); // archived still show in search MENU_EVENTS = b.data ?? []; MENU_LINKS = c.data ?? [];
   paintSupplierMenu();
 }
 let SM_PAGE = 0, SM_LAST = null, SM_F = ""; const SM_PER = 10;
@@ -4479,7 +4479,7 @@ async function archivedPage() {
 // A firm that is both in the app and in FDA records is shown once (merged on FEI, else on name + country) with an
 // "In FDA records" badge. Stale responses are ignored; FDA problems only show an inline notice, never an error.
 
-const TA_DEBOUNCE = 250, TA_MIN = 2, TA_FDA_TIMEOUT = 12000, TA_FDA_TTL = 5 * 60 * 1000, TA_LOCAL_MAX = 6;
+const TA_DEBOUNCE = 250, TA_MIN = 2, TA_FDA_TIMEOUT = 15000, TA_FDA_TTL = 5 * 60 * 1000, TA_LOCAL_MAX = 6;
 // Country codes used by suppliers -> the names FDA records use (same list as fda-monitor's COUNTRIES, plus a few).
 const COUNTRY_NAME = { BR: "Brazil", CA: "Canada", CN: "China", CR: "Costa Rica", DO: "Dominican Republic", EG: "Egypt", HK: "Hong Kong",
   IN: "India", LK: "Sri Lanka", MA: "Morocco", NL: "Netherlands", PE: "Peru", PK: "Pakistan", PT: "Portugal",
@@ -4537,7 +4537,8 @@ async function taLoadItems() {
 
 function taLocal(q) {
   const prods = TA_ITEMS ?? {};
-  return MENU_SUPS.filter((s) => !CO || s.company_id === CO)
+  // Archived suppliers are still found (marked "Archived"), so nothing seems to vanish from search.
+  return [...MENU_SUPS, ...MENU_ARCH].filter((s) => !CO || s.company_id === CO)
     .map((s) => ({ s, score: taScore(s, q, prods[s.id] ?? taNorm(s.products)) }))
     .filter((x) => x.score > 0)
     .sort((a, b) => b.score - a.score || a.s.name.localeCompare(b.s.name))
@@ -4563,6 +4564,7 @@ const taAlerts = (sid) => MENU_EVENTS.filter((e) => e.supplier_id === sid && !e.
 function taBadges(s, fdaTwin) {
   const st = { approved: "rp-ok", conditional: "rp-warn", watch: "rp-warn", pending: "rp-warn", hold: "rp-bad" }[s.fsvp_status] ?? "";
   const ev = taAlerts(s.id), rec = ev.filter((e) => e.source === "recall").length, serious = ev.some((e) => ["warning_letter", "import_refusal", "compliance_action", "import_alert"].includes(e.source));
+  if (s.archived_at) return `<span class="rp-pill">Archived</span>`;
   return `<span class="rp-pill ${st}">${esc(STATUS_LABEL[s.fsvp_status] ?? s.fsvp_status)}</span>`
     + (serious ? `<span class="rp-pill rp-bad">FDA action</span>` : rec ? `<span class="rp-pill rp-warn">Recall history</span>` : "")
     + (fdaTwin ? `<span class="rp-pill ta-fda-b" title="Also found in FDA records">In FDA records</span>` : "");
@@ -4602,7 +4604,7 @@ function supplierTypeahead(input, opts) {
     const { q, local, fda } = state;
     // Merge: an FDA firm whose FEI (or name + country) matches an app supplier is shown on that supplier's row instead.
     const firms = fda?.firms ?? [];
-    const twinOf = (f) => MENU_SUPS.find((s) => (f.fei && String(s.fei_number ?? "") === String(f.fei)) || (taNorm(s.name) === taNorm(f.name) && (!f.country || !s.country || [s.country, COUNTRY_NAME[s.country]].map(taNorm).includes(taNorm(f.country)))));
+    const twinOf = (f) => [...MENU_SUPS, ...MENU_ARCH].find((s) => (f.fei && String(s.fei_number ?? "") === String(f.fei)) || (taNorm(s.name) === taNorm(f.name) && (!f.country || !s.country || [s.country, COUNTRY_NAME[s.country]].map(taNorm).includes(taNorm(f.country)))));
     const twins = new Set(), fdaOnly = [];
     for (const f of firms) { const t = twinOf(f); if (t) twins.add(t.id); else fdaOnly.push(f); }
     fdaOnly.sort((a, b) => (b.inspections + b.recalls) - (a.inspections + a.recalls)); // most FDA activity first
