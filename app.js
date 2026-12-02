@@ -402,7 +402,7 @@ async function commandCenter() {
     <div class="card"><div class="card-head"><h2>Action Queue</h2><span class="muted">${plural(rows.length, "item")}</span></div>
       <div class="toolbar"><select id="q-filter" aria-label="Filter queue">${opts([["", "Everything"], ["verif", "Verifications & audits"], ["expiring", "Expiring documents & assurances"], ["capa", "CAPAs"], ["fda", "FDA findings"], ["eval", "Evaluations"], ["ha", "Hazard analyses"]], qs().get("show") ?? "")}</select></div>
       <div id="queue"></div></div>
-    <p class="muted small">FDA data is checked every Tuesday at 6:17 AM ET; reminders are generated every Monday.</p>`;
+    <p class="muted small">FDA data is checked every day at 6:17 AM ET; reminders are generated every Monday.</p>`;
   const groups = { verif: ["Onsite audit", "Verification"], expiring: ["Certificate / document", "Customer assurance", "Supplier upload"], capa: ["CAPA", "CAPA approval"], fda: ["FDA finding"], eval: ["Re-evaluate", "3-year re-evaluation", "Unsigned evaluation"], ha: ["Hazard analysis"] };
   const draw = () => { const f = $("#q-filter").value; $("#queue").innerHTML = queueTable(f ? rows.filter((r) => groups[f].includes(r.kind)) : rows); wireAlertDone($("#queue")); };
   $("#q-filter").addEventListener("change", draw);
@@ -515,7 +515,7 @@ async function supplierWorkspace(id, tab) {
           <div class="wide edit-only"><button class="primary" type="submit">Save details</button></div>
         </form></div>
       <div class="card${fk ? "" : " hidden"}" id="fda"><div class="card-head"><h2>FDA history${fk ? " — " + esc(fk.label) : ""}</h2>${fk ? linkBtn(`#/suppliers/${id}/overview`, "Show all FDA records") : ""}</div>
-        <p class="help">Pulled automatically every Tuesday. ${s.fei_number ? "" : "<strong>No FEI yet, so only recalls are checked (by company name).</strong>"} ${s.fei_number ? `<a href="${fdaProfile(s.fei_number)}" target="_blank" rel="noopener">FDA firm profile, incl. import alerts ↗</a>` : ""}</p>
+        <p class="help">Pulled automatically every day. ${s.fei_number ? "" : "<strong>No FEI yet, so only recalls are checked (by company name).</strong>"} ${s.fei_number ? `<a href="${fdaProfile(s.fei_number)}" target="_blank" rel="noopener">FDA firm profile, incl. import alerts ↗</a>` : ""}</p>
         ${ev.length ? ev.map((e) => `<div class="event ${["compliance_action", "warning_letter", "import_refusal"].includes(e.source) || /OAI|^Class I$/.test(e.classification ?? "") ? "critical" : /VAI|Class II/.test(e.classification ?? "") || e.source === "citation" ? "warning" : ""} ${P.get("event") === e.id ? "focus" : ""}" id="ev-${esc(e.id)}">
           <strong>${esc(e.source.replace(/_/g, " "))}</strong> ${e.classification ? badge("muted", e.classification) : ""} <span class="muted">${fmtDate(e.event_date)} · FDA ID ${esc(e.external_id)}</span>
           <div>${esc(e.summary)}</div>
@@ -1517,7 +1517,7 @@ async function adminSystem() {
   const errs = (e) => (e ?? []).map((x) => esc(x.note ?? `${x.supplier ?? x.vendor ?? ""} ${x.step ?? x.source ?? ""}: ${x.error ?? ""}`)).join("<br>");
   view.innerHTML = `${head("System", "Automatic jobs, connections and system health.")}
     ${healthCard(health)}
-    <div class="card"><div class="card-head"><h2>FDA checks</h2><button id="run-fda" class="primary">Run FDA check now</button></div><p class="help">Every Tuesday at 6:17 AM ET.</p>
+    <div class="card"><div class="card-head"><h2>FDA checks</h2><button id="run-fda" class="primary">Run FDA check now</button></div><p class="help">Every day at 6:17 AM ET.</p>
       <table class="stack"><thead><tr><th>When</th><th>Result</th><th>Suppliers</th><th>New records</th><th>Notes</th></tr></thead><tbody>${fda.map((r) => `<tr><td>${fmtDateTime(r.started_at)}</td><td>${badge(r.status ?? "muted", r.status ?? "running")}</td><td>${r.suppliers_checked ?? "—"}</td><td>${r.new_events ?? "—"}</td><td class="muted small">${errs(r.errors)}</td></tr>`).join("")}</tbody></table></div>
     <div class="card"><div class="card-head"><h2>NetSuite sync</h2><div class="actions"><button id="ns-preview" class="secondary">Preview (changes nothing)</button><button id="ns-run">Run sync now</button></div></div>
       <p class="help">Nightly at 5:43 AM ET: adds new foreign vendors and FEIs, and sends FSVP status to NetSuite (Conditional shows as "Watch" there until a matching list value is added). Never deletes anything.</p>
@@ -2016,7 +2016,7 @@ function healthCard(rows) {
 
 // Quiet refresh: every 2 hours (and when the tab comes back after a while) re-check sign-in, re-load the
 // current screen's data unless someone is typing, and offer a reload when a newer app version is published.
-const APP_VERSION = "2026.12.02-7";
+const APP_VERSION = "2026.12.02-8";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
@@ -2319,8 +2319,8 @@ function fdaTiles(s, events, links) {
     const tone = notChecked && !evs.length ? "none" : tileTone(t, evs);
     const latest = evs[0];
     const recentN = evs.filter((e) => within3y(e.event_date)).length;
-    const cover = t.how === "fei" ? (feis.length ? `Checked weekly by FEI${s.last_checked_at ? " · last " + fmtDate(s.last_checked_at) : ""}` : "Not checked — needs an FEI number")
-      : t.how === "name" ? `Checked weekly by company name${s.last_checked_at ? " · last " + fmtDate(s.last_checked_at) : ""}`
+    const cover = t.how === "fei" ? (feis.length ? `Checked daily by FEI${s.last_checked_at ? " · last " + fmtDate(s.last_checked_at) : ""}` : "Not checked — needs an FEI number")
+      : t.how === "name" ? `Checked daily by company name${s.last_checked_at ? " · last " + fmtDate(s.last_checked_at) : ""}`
       : s.import_alert_checked_at ? `Checked ${fmtDate(s.import_alert_checked_at)}${s.import_alert_checked_by ? " by " + s.import_alert_checked_by : ""}` : "Not checked yet";
     return { t, evs, tone, latest, recentN, cover, review: evs.some((e) => e.needs_match_review) };
   });
@@ -2378,7 +2378,7 @@ function wireScorecard(D, s, done) {
     done("Import alert recorded. The supplier is flagged for re-evaluation.");
   });
   $$("[data-use-fei]").forEach((b) => b.addEventListener("click", async () => {
-    if (!(await askYes(`Use FEI ${b.dataset.useFei} (${b.dataset.feiName}) for ${s.name}? The weekly FDA check will then pull its inspections, 483s, warning letters and refusals.`))) return;
+    if (!(await askYes(`Use FEI ${b.dataset.useFei} (${b.dataset.feiName}) for ${s.name}? The daily FDA check will then pull its inspections, 483s, warning letters and refusals.`))) return;
     await q(sb.from("suppliers").update({ fei_number: Number(b.dataset.useFei) }).eq("id", s.id));
     done("FEI saved. Also enter it in NetSuite so the nightly sync keeps it.");
   }));
@@ -2493,7 +2493,7 @@ function openAddSupplier(prefill = {}) {
           <span class="ta-main"><strong>${esc(x.name)}</strong><span class="ta-meta">${esc([x.city, x.country, `FEI ${x.fei}`].filter(Boolean).join(" · "))}</span></span>
           <span class="ta-badges">${strong(x) ? `<span class="rp-pill rp-ok">Best match</span>` : ""}${taFdaBadges(x)}</span></label>`).join("")}</div>
         <div class="sn-fac-tools"><button type="button" class="link" data-all>Select all</button> · <button type="button" class="link" data-none>Clear</button> <span class="muted small" id="sn-count"></span></div>`
-      : failed ? "" : `<div class="ta-note">FDA has no inspected facility that matches this name. You can still monitor the supplier: the weekly FDA check watches its recalls, and facilities can be added later.</div>`}
+      : failed ? "" : `<div class="ta-note">FDA has no inspected facility that matches this name. You can still monitor the supplier: the daily FDA check watches its recalls, and facilities can be added later.</div>`}
       <div class="sn-actions"><button type="button" data-back>Back</button><button type="button" class="primary" data-save></button></div>`;
     const boxes = $$("input[name=fac]", step2), save = $("[data-save]", step2);
     const count = () => { const n = boxes.filter((b) => b.checked).length; save.textContent = n ? `Monitor supplier + ${n} ${n === 1 ? "facility" : "facilities"}` : "Monitor supplier"; const c = $("#sn-count", step2); if (c) c.textContent = `${n} of ${boxes.length} selected`; };
@@ -4120,7 +4120,7 @@ async function homePage() {
 // ---------- FDA data health (Dashboard, Dec 2) ----------
 // Two signals, both real: (1) a live round trip to FDA through the FDA cowboy (an FEI lookup, timed), repeated every
 // 5 minutes while the Dashboard is open; (2) the last weekly FDA check from monitor_runs. Green = FDA answered and the
-// weekly check ran in the last 8 days without errors; amber = FDA slow/partial or the weekly check is late/partial;
+// daily check ran in the last 2 days without errors; amber = FDA slow/partial or the daily check is late/partial;
 // red = FDA didn't answer.
 let FDA_HEALTH_TIMER = 0;
 const FDA_HEALTH_EVERY = 5 * 60 * 1000;
@@ -4136,10 +4136,10 @@ function fdaHealthHtml(h) {
       <div class="muted small">Next full refresh (all suppliers): ${esc(nextFdaRun())} · connection rechecked every 5 minutes${h.at ? ` · last ${new Date(h.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}</div></div>
     <button type="button" class="link" id="fda-health-now">Check now</button></div>`;
 }
-// The weekly FDA check runs Tuesdays at 6:17 AM Eastern (pg_cron "17 11 * * 2" UTC).
+// The full FDA check runs every day at 6:17 AM Eastern (pg_cron "17 11 * * *" UTC).
 function nextFdaRun() {
   const d = new Date(); const t = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 11, 17));
-  while (t.getUTCDay() !== 2 || t <= d) t.setUTCDate(t.getUTCDate() + 1);
+  while (t <= d) t.setUTCDate(t.getUTCDate() + 1);
   return t.toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }
 async function checkFdaHealth(D) {
@@ -4157,7 +4157,7 @@ async function checkFdaHealth(D) {
   const answered = !r.error, found = (r.firms ?? []).some((f) => String(f.fei) === fei);
   const slow = (r.notes ?? []).some((n) => /timeout|rate_limited|unavailable/.test(n));
   const ageDays = run ? (Date.now() - new Date(run.finished_at ?? run.started_at)) / 864e5 : 99;
-  const runOk = run && run.finished_at && run.status === "ok" && ageDays <= 8;
+  const runOk = run && run.finished_at && run.status === "ok" && ageDays <= 2;
   const state = !answered ? "bad" : slow || !runOk ? "warn" : "ok";
   const ping = !answered ? `No answer from FDA (${r.error === "timeout" ? "timed out" : r.error}). The app keeps working; FDA data will refresh when it's back.`
     : `FDA answered in ${(ms / 1000).toFixed(1)} s${found ? ` (test record FEI ${fei} found)` : ""}${slow ? " · one FDA source was slow or busy" : ""}.`;
