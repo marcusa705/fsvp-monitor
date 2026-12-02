@@ -3,15 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>VICS Foods · FSVP Monitor</title>
+  <title>Vettly</title>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <div id="login" class="login hidden">
     <form id="login-form" class="card login-card">
-      <div class="login-logo">F</div>
-      <h1>FSVP Monitor</h1>
-      <p class="muted">VICS Foods · staff sign-in</p>
+      <div class="login-logo">V</div>
+      <h1>Vettly</h1>
+      <p class="muted">Staff sign-in</p>
       <label>Work email <input type="email" id="login-email" required autocomplete="username"></label>
       <label>Password <input type="password" id="login-password" autocomplete="current-password"></label>
       <button type="submit" class="primary">Sign in</button>
@@ -22,40 +22,31 @@
 
   <div id="app" class="shell hidden">
     <header class="mobilebar">
-      <a class="brand" href="#/">FSVP Monitor</a>
+      <a class="brand" href="#/">Vettly</a>
       <button id="menu-toggle" aria-expanded="false" aria-controls="sidebar">☰ Menu</button>
     </header>
     <aside id="sidebar" class="sidebar">
-      <a class="brand" href="#/">FSVP Monitor<span>VICS Foods</span></a>
+      <a class="brand" href="#/"><span class="brand-full">Vettly</span><span class="brand-mini" aria-hidden="true">V</span><span id="co-name"></span></a>
+      <label id="co-pick-wrap" class="co-pick side-co hidden"><span>Company</span><select id="co-pick" aria-label="Company / subsidiary"></select></label>
       <nav class="menu" aria-label="Main menu">
-        <a href="#/" data-nav=""><span class="ico">◎</span>Command Center <span id="queue-count" class="pill hidden"></span></a>
-        <a href="#/greenlight" data-nav="greenlight" class="gl-link"><span class="ico">●</span>Shipment Green-Light</a>
-
-        <div class="menu-label">Products &amp; Hazards</div>
-        <a href="#/items" data-nav="items"><span class="ico">▦</span>Items &amp; SKUs</a>
-
-        <div class="menu-label">Suppliers &amp; FSVP</div>
-        <a href="#/suppliers" data-nav="suppliers"><span class="ico">▤</span>Suppliers</a>
-        <div id="submenu"></div>
-        <a href="#/onboard" data-nav="onboard" class="edit-only"><span class="ico">＋</span>Onboard supplier</a>
-        <a href="#/calendar" data-nav="calendar"><span class="ico">▣</span>Verification calendar</a>
-        <a href="#/team" data-nav="team"><span class="ico">☺</span>Qualified individuals</a>
-
-        <div class="menu-label">Monitoring &amp; CAPA</div>
-        <a href="#/monitoring" data-nav="monitoring"><span class="ico">✓</span>Monitoring</a>
-        <a href="#/capas" data-nav="capas"><span class="ico">⚑</span>CAPAs</a>
-
-        <div class="menu-label">Document Vault &amp; Inspection Export</div>
-        <a href="#/vault" data-nav="vault"><span class="ico">🗀</span>Document vault</a>
-        <a href="#/vault/export" data-nav="vault/export"><span class="ico">⇩</span>Inspection export</a>
-
-        <div id="admin-menu" class="hidden">
-          <div class="menu-label">Admin controls</div>
-          <a href="#/admin/users" data-nav="admin/users"><span class="ico">⚿</span>Users &amp; access</a>
-          <a href="#/admin/audit" data-nav="admin/audit"><span class="ico">≣</span>Audit trail</a>
-          <a href="#/admin/import" data-nav="admin/import"><span class="ico">⇪</span>Bulk import</a>
-          <a href="#/admin/system" data-nav="admin/system"><span class="ico">⚙</span>System</a>
-        </div>
+        <a href="#/home" data-nav="home" class="nav-big"><svg class="nav-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg><span>Dashboard</span></a>
+        <details class="mgroup" data-group="fsvp" open><summary><svg class="nav-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21V8l9-5 9 5v13"/><path d="M9 21v-6h6v6"/></svg><span>Foreign Suppliers</span></summary>
+          <div class="sm-head"><input id="sm-filter" type="search" placeholder="Search suppliers" aria-label="Search suppliers"><a href="#/suppliers/new" class="sm-plus edit-only" title="Add supplier" aria-label="Add supplier">+</a></div>
+          <div id="sup-menu" class="sup-menu" aria-label="Suppliers we monitor"></div>
+          <div id="submenu"></div>
+        </details>
+        <a href="#/reporting" data-nav="reporting" class="nav-big admin-only hidden" id="reporting-link"><svg class="nav-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-7"/><path d="M22 20H2"/></svg><span>Reports</span></a>
+        <details class="mgroup hidden" id="admin-menu" data-group="admin"><summary><svg class="nav-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>Admin</span></summary>
+          <a href="#/admin/users" data-nav="admin/users">Users &amp; access</a>
+          <a href="#/admin/companies" data-nav="admin/companies">Companies</a>
+          <a href="#/admin/setup" data-nav="admin/setup">Program setup</a>
+          <a href="#/admin/audit" data-nav="admin/audit">Audit trail</a>
+          <a href="#/admin/import" data-nav="admin/import">Bulk import</a>
+          <a href="#/admin/email" data-nav="admin/email">Email notifications</a>
+          <a href="#/admin/system" data-nav="admin/system">System</a>
+        </details>
+        <a href="#/archived" data-nav="archived" class="nav-big"><svg class="nav-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8"/><path d="M10 12h4"/></svg><span>Archived</span></a>
+        <a href="#/fsvp" data-nav="fsvp" class="nav-big"><svg class="nav-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/></svg><span>FSVP Records</span></a>
       </nav>
       <div class="side-foot">
         <div id="user-email" class="muted small"></div>
@@ -65,12 +56,10 @@
     </aside>
     <div class="main-col">
       <header class="topbar">
-        <div class="gsearch">
-          <input id="gsearch" type="search" placeholder="Search suppliers, SKUs, certificate IDs…  ( / )" aria-label="Search everything" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="gresults">
-          <div id="gresults" class="gresults hidden" role="listbox"></div>
-        </div>
-        <a class="btn gl-btn" href="#/greenlight">● Green-Light check</a>
-        <a class="btn primary" href="#/vault/export">⇩ Inspection Export</a>
+        <button id="rail-toggle" class="btn rail-toggle" aria-label="Collapse menu" title="Collapse / expand the menu">⟨</button>
+        <div class="tb-spacer"></div>
+        <div id="importer-badge" class="importer-badge hidden" title="FSVP importer of record (21 CFR 1.509)"></div>
+        <div id="due-chip-wrap" class="tb-menu hidden"><button id="due-chip" class="btn due-chip" aria-haspopup="true" aria-expanded="false">⏱ Due soon</button><div id="due-list" class="tb-dropdown due-list hidden" role="menu"></div></div>
       </header>
       <main id="view"></main>
     </div>

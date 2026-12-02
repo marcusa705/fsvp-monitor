@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>VICS Foods · Document upload</title>
+<title>Supplier document upload</title>
 <style>
   :root { --brand: #0d9488; --ink: #1d2320; --muted: #5f6964; --line: #e2e6e3; }
   * { box-sizing: border-box; }
@@ -26,9 +26,9 @@
 </style>
 </head>
 <body>
-<header>VICS Foods<span>Supplier document upload</span></header>
+<header><b id="co-h">FSVP</b><span>Supplier document upload</span></header>
 <main><div class="card" id="box"><p class="muted">Loading your request…</p></div>
-<p class="muted" style="font-size:13px;text-align:center;margin-top:14px">Files go securely to VICS Foods' food safety team. Questions? Reply to the email that sent you this link.</p></main>
+<p class="muted" style="font-size:13px;text-align:center;margin-top:14px">Files go securely to the importer's food safety team. Questions? Reply to the email that sent you this link.</p></main>
 <script>
 {
   const FN = "https://djwcwobvvjjspnegzasn.supabase.co/functions/v1/supplier-upload";
@@ -40,8 +40,9 @@
   const langs = ["English", "Portuguese", "Spanish", "French", "Dutch", "Arabic", "Hindi", "Thai", "Chinese", "Sinhala", "Urdu", "Other"];
   fetch(FN + "?t=" + encodeURIComponent(token), { headers }).then((r) => r.json()).then((r) => {
     if (r.error) { box.innerHTML = `<h1>Link not available</h1><p class="msg err">${esc(r.error)}</p>`; return; }
+    document.getElementById("co-h").textContent = r.company; document.title = `${r.company} · Document upload`;
     box.innerHTML = `<h1>Hello, ${esc(r.supplier)}</h1>
-      <p class="muted">VICS Foods has asked for a document for its FDA Foreign Supplier Verification Program records.</p>
+      <p class="muted">${esc(r.company)} has asked for a document for its FDA Foreign Supplier Verification Program records.</p>
       <div class="ask"><strong>Requested:</strong> ${esc(r.doc_type)}${r.item ? `<br><strong>Product:</strong> ${esc(r.item)}` : ""}${r.message ? `<br>${esc(r.message)}` : ""}</div>
       <form id="f">
         <label>File <span class="hint">(PDF, JPG, PNG, Word or Excel, up to 20 MB)</span><input type="file" name="file" required accept=".pdf,.jpg,.jpeg,.png,.doc,.docx,.xls,.xlsx"></label>
@@ -60,7 +61,7 @@
       try {
         const res = await fetch(FN, { method: "POST", headers, body: fd }).then((x) => x.json());
         if (res.error) throw new Error(res.error);
-        box.innerHTML = `<h1>Thank you</h1><p class="msg ok">Your document was received. VICS Foods' food safety team will review it. You can upload another file with the same link if needed.</p><button onclick="location.reload()">Upload another file</button>`;
+        box.innerHTML = `<h1>Thank you</h1><p class="msg ok">Your document was received. ${esc(r.company)}'s food safety team will review it. You can upload another file with the same link if needed.</p><button onclick="location.reload()">Upload another file</button>`;
       } catch (err) { m.innerHTML = `<p class="msg err">${esc(err.message || "Upload failed. Please try again.")}</p>`; b.disabled = false; b.textContent = "Upload"; }
     });
   }).catch(() => { box.innerHTML = `<h1>Something went wrong</h1><p class="msg err">Please try again later.</p>`; });
