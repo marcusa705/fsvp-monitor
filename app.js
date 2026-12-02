@@ -515,15 +515,16 @@ async function supplierWorkspace(id, tab) {
           <label class="wide">Notes<textarea name="notes">${esc(s.notes ?? "")}</textarea></label>
           <div class="wide edit-only"><button class="primary" type="submit">Save details</button></div>
         </form></div>
-      <div class="card${fk ? "" : " hidden"}" id="fda"><div class="card-head"><h2>FDA history${fk ? " — " + esc(fk.label) : ""}</h2>${fk ? linkBtn(`#/suppliers/${id}/overview`, "Show all FDA records") : ""}</div>
+      <div class="card" id="fda"><div class="card-head"><h2>FDA records${fk ? " — " + esc(fk.label) : ""} <span class="muted small">(${ev.length})</span></h2>${fk ? linkBtn(`#/suppliers/${id}/overview`, "Show all FDA records") : ""}</div>
         <p class="help">Pulled automatically every day. ${s.fei_number ? "" : "<strong>No FEI yet, so only recalls are checked (by company name).</strong>"} ${s.fei_number ? `<a href="${fdaProfile(s.fei_number)}" target="_blank" rel="noopener">FDA firm profile, incl. import alerts ↗</a>` : ""}</p>
         ${ev.length ? ev.map((e) => `<div class="event ${["compliance_action", "warning_letter", "import_refusal"].includes(e.source) || /OAI|^Class I$/.test(e.classification ?? "") ? "critical" : /VAI|Class II/.test(e.classification ?? "") || e.source === "citation" ? "warning" : ""} ${P.get("event") === e.id ? "focus" : ""}" id="ev-${esc(e.id)}">
-          <strong>${esc(e.source.replace(/_/g, " "))}</strong> ${e.classification ? badge("muted", e.classification) : ""} <span class="muted">${fmtDate(e.event_date)} · FDA ID ${esc(e.external_id)}</span>
+          <strong>${esc(EV_LABEL[e.source] ?? e.source.replace(/_/g, " "))}</strong> ${e.classification ? badge("muted", clsLabel(e.classification)) : ""} <span class="muted">${fmtDate(e.event_date)} · FDA ID ${esc(e.external_id)}</span>
           <div>${esc(e.summary)}</div>
           <div class="actions">${e.url ? `<a href="${esc(e.url)}" target="_blank" rel="noopener">View at FDA ↗</a>` : ""}${canEdit() ? linkBtn(`#/capas/new?supplier=${id}&source=fda_finding&event=${e.id}&issue=${encodeURIComponent(e.source.replace(/_/g, " ") + " " + (e.classification ?? "") + " " + (e.event_date ?? ""))}`, "Open CAPA") : ""}</div>
           ${e.needs_match_review && canEdit() ? `<div class="match"><span>Matched by company name. <strong>Is this really this supplier?</strong></span><button data-match="${esc(e.id)}" data-ok="1">Yes, it's them</button><button data-match="${esc(e.id)}" data-ok="0">No, different company</button></div>` : ""}
         </div>`).join("") : empty("No FDA records found", "Nothing on file at FDA for this supplier so far.")}
       </div>`;
+      if (fk) setTimeout(() => $("#fda")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
       $("#sup-form").addEventListener("submit", async (e) => {
         e.preventDefault();
         const d = formData(e.target);
@@ -813,6 +814,11 @@ async function supplierWorkspace(id, tab) {
   };
   (T[tab] ?? T.overview)();
 }
+
+// Plain-English names for FDA record types and inspection outcomes.
+const EV_LABEL = { inspection: "Inspection", citation: "Form 483 citation", compliance_action: "Compliance action", warning_letter: "Warning letter", import_refusal: "Import refusal", import_alert: "Import alert", recall: "Recall" };
+const CLS_LABEL = { NAI: "NAI · no action needed", VAI: "VAI · voluntary fixes", OAI: "OAI · official action" };
+const clsLabel = (c) => CLS_LABEL[String(c ?? "").match(/\b(OAI|VAI|NAI)\b/)?.[1]] ?? c ?? "Not classified";
 // ---------- Items ----------
 const itemFields = (it = {}) => `
   <label>Code / SKU<input name="code" required value="${esc(it.code ?? "")}" placeholder="e.g. ING-1042"></label>
@@ -2017,7 +2023,7 @@ function healthCard(rows) {
 
 // Quiet refresh: every 2 hours (and when the tab comes back after a while) re-check sign-in, re-load the
 // current screen's data unless someone is typing, and offer a reload when a newer app version is published.
-const APP_VERSION = "2026.12.02-9";
+const APP_VERSION = "2026.12.02-11";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
@@ -4959,22 +4965,29 @@ function facilityBar(D, s) {
 function facilityPanel(D, s, sel) {
   const fs = D.facOf(s.id).filter((f) => !sel || f.id === sel);
   if (!fs.length) return `<div class="card">${empty("Facility not found", "It may have been archived. Pick another facility above.")}</div>`;
-  return `<div class="fac-grid ${fs.length === 1 ? "one" : ""}">${fs.map((f) => facilityCard(f)).join("")}</div>`;
+  return `<div class="fac-grid ${fs.length === 1 ? "one" : ""}">${fs.map((f) => facilityCard(f, D)).join("")}</div>`;
 }
 
-function facilityCard(f) {
+function facilityCard(f, D) {
   const lock = f.fda_locked ? ` <span class="fac-lock" title="${esc(f.fda_source ?? "From FDA records")}">🔒 From FDA</span>` : "";
-  const ffr = f.ffr_status ? `${esc(FFR_LABEL[f.ffr_status] ?? f.ffr_status)}${f.ffr_renewed_on ? ` · renewed ${fmtDate(f.ffr_renewed_on)}` : ""}` : `<span class="muted">Not entered</span>`;
+  const place = [f.city, COUNTRY_NAME[f.country] ?? f.country].filter(Boolean).join(", ");
+  const addr = String(f.address ?? "").split(/\n+/).map((x) => x.trim()).filter(Boolean).join(", ");
+  // This plant's own inspections: stored FDA records whose FEI is this facility's FEI.
+  const insp = f.fei_number ? (D?.events ?? []).filter((e) => e.supplier_id === f.supplier_id && e.source === "inspection" && !e.match_rejected && (e.details?.FEINumber ? String(e.details.FEINumber) === String(f.fei_number) : String(D.sup?.[f.supplier_id]?.fei_number ?? "") === String(f.fei_number)))
+    .sort((a, b) => String(b.event_date ?? "").localeCompare(String(a.event_date ?? ""))) : [];
+  const tone = (c) => (/OAI/.test(c ?? "") ? "rp-bad" : /VAI/.test(c ?? "") ? "rp-warn" : "rp-ok");
   return `<section class="card fac-card" data-fac-card="${esc(f.id)}">
     <div class="fac-card-head"><h3>${esc(f.name)}${lock}</h3>${canEdit() ? `<button type="button" class="link" data-fac-edit="${esc(f.id)}">Edit</button>` : ""}</div>
-    <dl class="fac-dl">
-      <div><dt>City / Country</dt><dd>${esc([f.city, COUNTRY_NAME[f.country] ?? f.country].filter(Boolean).join(", ")) || `<span class="muted">Not entered</span>`}</dd></div>
-      <div><dt>FDA FEI</dt><dd>${f.fei_number ? `<a href="https://datadashboard.fda.gov/oii/firmprofile.htm?FEIs=${esc(f.fei_number)}" target="_blank" rel="noopener">${esc(f.fei_number)} ↗</a>` : `<span class="muted">None</span>`}</dd></div>
-      <div><dt>FFR status / renewal</dt><dd>${ffr}${f.ffr_number ? `<div class="muted small">Reg. ${esc(f.ffr_number)}</div>` : ""}</dd></div>
-      <div class="wide"><dt>Address</dt><dd class="fac-addr">${esc(f.address ?? "") || `<span class="muted">Not entered</span>`}</dd></div>
-      <div class="wide"><dt>Notes</dt><dd>${esc(f.notes ?? "") || `<span class="muted">None</span>`}</dd></div>
-    </dl>
+    <div class="fac-meta">${esc(place) || `<span class="muted">Location not entered</span>`}${f.fei_number ? ` · FEI <a href="https://datadashboard.fda.gov/oii/firmprofile.htm?FEIs=${esc(f.fei_number)}" target="_blank" rel="noopener">${esc(f.fei_number)} ↗</a>` : ` · <span class="muted">No FEI</span>`}</div>
+    ${addr ? `<div class="fac-addr muted">${esc(addr)}</div>` : ""}
+    ${f.notes ? `<div class="fac-notes">${esc(f.notes)}</div>` : ""}
     <div class="fac-fda" data-fac-fda="${esc(f.fei_number ?? "")}">${f.fei_number ? `<span class="muted small">Checking FDA…</span>` : `<span class="muted small">No FEI, so there's no FDA inspection record to show.</span>`}</div>
+    ${insp.length ? `<div class="fac-insp"><div class="fac-insp-h">Inspections at this facility</div>
+      ${insp.map((e) => `<div class="fac-insp-row"><span class="fac-insp-d">${e.event_date ? fmtDate(e.event_date) : "—"}</span>
+        <span class="rp-pill ${tone(e.classification)}">${esc(clsLabel(e.classification))}</span>
+        <span class="fac-insp-s">${esc(e.summary ?? "")}</span>
+        ${e.url ? `<a href="${esc(e.url)}" target="_blank" rel="noopener">FDA ↗</a>` : ""}</div>`).join("")}</div>` : ""}
+    <!-- FFR status / renewal: hidden at Marcus's request (fields kept in the database) -->
   </section>`;
 }
 
@@ -4987,7 +5000,7 @@ async function paintFacilityFda() {
     if (!box.isConnected) continue;
     const f = (r.firms ?? []).find((x) => String(x.fei) === String(fei));
     box.innerHTML = r.error ? `<span class="ta-note ta-warn">FDA records ${r.error === "timeout" ? "took too long" : "aren't available right now"}. Try again later.</span>`
-      : f ? `<span class="muted small">FDA record:</span> ${taFdaBadges(f)}${f.last_inspection ? `<span class="muted small">Last inspection ${fmtDate(f.last_inspection)}</span>` : ""}`
+      : f ? `${taFdaBadges(f)}${f.last_inspection ? `<span class="muted small">Last inspection ${fmtDate(f.last_inspection)}</span>` : ""}`
       : `<span class="muted small">FDA has no inspection record for FEI ${esc(fei)}.</span>`;
   }
 }
@@ -5009,10 +5022,10 @@ function openFacilityForm(D, s, f = null) {
       <label>City<input name="city" value="${esc(f?.city ?? "")}" ${ro("city")}></label>
       <label>Country (2-letter code)<input name="country" maxlength="2" style="text-transform:uppercase" value="${esc(f?.country ?? s.country ?? "")}" ${ro("country")}></label>
       <label class="wide">Address<textarea name="address" rows="3" ${ro("address")}>${esc(f?.address ?? "")}</textarea></label>
-      <label>FFR status<select name="ffr_status">${opts([["", "— not entered —"], ...Object.entries(FFR_LABEL)], f?.ffr_status ?? "")}</select></label>
-      <label>FFR renewed on<input type="date" name="ffr_renewed_on" value="${esc(f?.ffr_renewed_on ?? "")}"></label>
-      <label>FFR registration no.<input name="ffr_number" value="${esc(f?.ffr_number ?? "")}"></label>
-      <p class="wide muted small fac-ffr-note">FDA doesn't publish food facility registrations, so enter FFR details the supplier or its U.S. agent confirms.</p>
+      <label class="hidden">FFR status<select name="ffr_status">${opts([["", "— not entered —"], ...Object.entries(FFR_LABEL)], f?.ffr_status ?? "")}</select></label>
+      <label class="hidden">FFR renewed on<input type="date" name="ffr_renewed_on" value="${esc(f?.ffr_renewed_on ?? "")}"></label>
+      <label class="hidden">FFR registration no.<input name="ffr_number" value="${esc(f?.ffr_number ?? "")}"></label>
+      <p class="hidden wide muted small fac-ffr-note">FDA doesn't publish food facility registrations, so enter FFR details the supplier or its U.S. agent confirms.</p>
       <label class="wide">Notes<textarea name="notes" rows="2">${esc(f?.notes ?? "")}</textarea></label>
       <div class="wide fac-err" role="alert" hidden></div>
       <div class="wide sn-actions"><button type="button" data-fac-cancel>Cancel</button><button class="primary" type="submit">${f ? "Save" : "Add facility"}</button></div>

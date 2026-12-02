@@ -1242,3 +1242,18 @@ label.fda-lock::after { content: "🔒 From FDA"; display: inline-block; margin-
 .ar-foot { text-align: right; margin: 8px 0 16px; }
 .ar-hidden summary { cursor: pointer; color: var(--muted, #667085); }
 .ar-banner { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; border-left: 4px solid var(--warn, #b54708); }
+
+/* Facility card, cleaned up */
+.fac-card { display: grid; gap: 6px; }
+.fac-card .fac-card-head h3 { font-size: 17px; }
+.fac-meta { font-size: 14px; }
+.fac-addr { font-size: 13px; }
+.fac-notes { font-size: 13px; }
+.fac-card .fac-fda { margin-top: 4px; }
+.fac-insp { margin-top: 8px; border-top: 1px solid var(--line, #eaecf0); padding-top: 8px; }
+.fac-insp-h { font-size: 12px; font-weight: 600; color: var(--muted, #667085); margin-bottom: 4px; }
+.fac-insp-row { display: grid; grid-template-columns: 100px max-content 1fr auto; gap: 10px; align-items: center; padding: 5px 0; font-size: 13px; }
+.fac-insp-row + .fac-insp-row { border-top: 1px dashed var(--line, #eaecf0); }
+.fac-insp-d { color: var(--muted, #667085); }
+.fac-insp-row .rp-pill { font-size: 11px; text-transform: none; }
+@media (max-width: 700px) { .fac-insp-row { grid-template-columns: 1fr auto; } .fac-insp-s { grid-column: 1 / -1; } }
