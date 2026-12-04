@@ -1257,3 +1257,22 @@ label.fda-lock::after { content: "🔒 From FDA"; display: inline-block; margin-
 .fac-insp-d { color: var(--muted, #667085); }
 .fac-insp-row .rp-pill { font-size: 11px; text-transform: none; }
 @media (max-width: 700px) { .fac-insp-row { grid-template-columns: 1fr auto; } .fac-insp-s { grid-column: 1 / -1; } }
+
+/* Facility cards: tidy layout (cards size to content, inspection rows stack) */
+.fac-grid { grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); align-items: start; }
+.fac-card { align-content: start; min-width: 0; }
+.fac-insp-row { grid-template-columns: auto 1fr auto; grid-template-areas: "d p l" "s s s"; gap: 4px 10px; align-items: center; }
+.fac-insp-d { grid-area: d; white-space: nowrap; }
+.fac-insp-row .rp-pill { grid-area: p; justify-self: start; white-space: nowrap; }
+.fac-insp-row > a { grid-area: l; white-space: nowrap; font-size: 12px; }
+.fac-insp-s { grid-area: s; grid-column: auto; color: var(--muted, #667085); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
+@media (max-width: 700px) { .fac-insp-row { grid-template-columns: auto 1fr auto; } .fac-insp-s { grid-column: auto; } }
+
+/* FDA records: collapsible dropdown on the supplier page */
+.fda-drop > summary { list-style: none; cursor: pointer; user-select: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.fda-drop > summary::-webkit-details-marker { display: none; }
+.fda-drop > summary h2 { margin: 0; }
+.fda-drop > summary::after { content: ""; width: 9px; height: 9px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); margin: 0 6px 4px auto; transition: transform .15s; opacity: .6; flex: 0 0 auto; }
+.fda-drop[open] > summary::after { transform: rotate(-135deg); margin-bottom: -4px; }
+.fda-drop:not([open]) { padding-bottom: var(--space-4, 16px); }
+.fda-drop[open] > summary { margin-bottom: var(--space-3, 12px); }
