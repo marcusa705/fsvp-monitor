@@ -2023,7 +2023,7 @@ function healthCard(rows) {
 
 // Quiet refresh: every 2 hours (and when the tab comes back after a while) re-check sign-in, re-load the
 // current screen's data unless someone is typing, and offer a reload when a newer app version is published.
-const APP_VERSION = "2026.12.04-5";
+const APP_VERSION = "2026.12.04-6";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
@@ -4743,6 +4743,10 @@ async function taFda(q, country) {
 }
 
 const taAlerts = (sid) => MENU_EVENTS.filter((e) => e.supplier_id === sid && !e.match_rejected);
+// Add a supplier: say up front that a suggestion is already one of our suppliers, before it is clicked (clicking still
+// offers to open it instead of adding a duplicate). "Already monitoring" only when it is linked to FDA (Marcus, Dec 4).
+const taAlready = (s) => s.hidden_at || s.archived_at ? `<span class="rp-pill rp-warn">Already added</span>`
+  : `<span class="rp-pill rp-ok">${fdaLinked(s) ? "Already monitoring" : "Already in the app"}</span>`;
 function taBadges(s, fdaTwin) {
   const st = { approved: "rp-ok", conditional: "rp-warn", watch: "rp-warn", pending: "rp-warn", hold: "rp-bad" }[s.fsvp_status] ?? "";
   const ev = taAlerts(s.id), rec = ev.filter((e) => e.source === "recall").length, serious = ev.some((e) => ["warning_letter", "import_refusal", "compliance_action", "import_alert"].includes(e.source));
@@ -4797,7 +4801,7 @@ function supplierTypeahead(input, opts) {
     const opt = (inner, cls = "") => `<div role="option" id="${id}-o${k}" data-i="${k++}" class="ta-opt ${cls}" aria-selected="false">${inner}</div>`;
     const localHtml = local.map(({ s }) => opt(`${avatar(s.name)}<div class="ta-main"><div class="ta-name">${taMark(s.name, q)}</div>
         <div class="ta-meta">${esc([taCity(s) || null, COUNTRY_NAME[s.country] ?? s.country, s.fei_number ? `FEI ${s.fei_number}` : s.duns ? `DUNS ${s.duns}` : "No FEI yet"].filter(Boolean).join(" · "))}</div></div>
-        <div class="ta-badges">${taBadges(s, twins.has(s.id))}</div>`)).join("");
+        <div class="ta-badges">${opts.addMode ? taAlready(s) : ""}${taBadges(s, twins.has(s.id))}</div>`)).join("");
     // An FDA firm that was already suggested as the FEI for an app supplier (Possible FDA FEI numbers) is linked to it.
     const suggestedFor = (f) => f.fei && MENU_SUPS.find((s) => (s.fei_candidates ?? []).some((c) => String(c.fei) === String(f.fei)));
     const fdaHtml = fdaOnly.map((f) => opt(`<span class="ta-fda-ic" aria-hidden="true">FDA</span><div class="ta-main"><div class="ta-name">${taMark(f.name, q)}</div>
@@ -4894,6 +4898,7 @@ function unlockFda(form) {
 function wireSupplierNameTypeahead(form, prefill = {}) {
   const f = form.elements;
   supplierTypeahead(f.name, {
+    addMode: true,
     country: () => (f.country?.value ?? "").trim().toUpperCase(),
     onLocal: async (s) => { if (await askYes(`${s.name} is already in the app${s.country ? ` (${s.country})` : ""}. Open it instead of adding a duplicate?`)) go(`#/suppliers/${s.id}`); },
     onFda: (x) => lockFromFda(form, x),
