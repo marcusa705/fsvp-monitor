@@ -2023,7 +2023,7 @@ function healthCard(rows) {
 
 // Quiet refresh: every 2 hours (and when the tab comes back after a while) re-check sign-in, re-load the
 // current screen's data unless someone is typing, and offer a reload when a newer app version is published.
-const APP_VERSION = "2026.12.04-1";
+const APP_VERSION = "2026.12.04-2";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
@@ -5122,4 +5122,32 @@ async function syncFacilitiesFromFda(sid, { force = false } = {}) {
   } catch { return 0; } // FDA down: nothing changes, the page keeps working
 }
 window.addEventListener("hashchange", () => { const m = location.hash.match(/^#\/suppliers\/([^/?]+)/); if (m && m[1] !== "new") syncFacilitiesFromFda(m[1]); });
+
+// ---------- back button ----------
+// "← Back" in the top bar returns to the previous screen inside the app. Each in-app screen
+// gets a position number in history.state; when there is no earlier in-app screen (opened from
+// a bookmark or an emailed link) the button goes to the Dashboard instead of leaving the app.
+(() => {
+  const btn = document.getElementById("back-btn");
+  if (!btn) return;
+  const KEY = "__vettlyIdx";
+  const idx = () => (history.state && typeof history.state[KEY] === "number" ? history.state[KEY] : null);
+  const stamp = (n) => { try { history.replaceState({ ...(history.state || {}), [KEY]: n }, ""); } catch {} };
+  const isHome = () => /^#?\/?(home)?$/.test(location.hash.split("?")[0]);
+  let cur = idx() ?? 0;
+  if (idx() === null) stamp(cur);
+  const sync = () => btn.classList.toggle("hidden", isHome() && cur === 0);
+  window.addEventListener("hashchange", () => {
+    const i = idx();
+    if (i === null) { cur += 1; stamp(cur); } else cur = i;
+    sync();
+  });
+  btn.addEventListener("click", () => {
+    let i = idx();
+    if (i === null) { stamp(cur); i = cur; } // a screen replaced its own URL; position is unchanged
+    if (i > 0) history.back();
+    else location.hash = "#/";
+  });
+  sync();
+})();
 boot();
