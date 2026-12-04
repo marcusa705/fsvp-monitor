@@ -1,0 +1,282 @@
+{#- Vettly monthly supplier report. Rendered by render.py. -#}
+{%- macro sev(s) -%}<span class="sev sev-{{ s or 'none' }}">{{ SEVERITY_LABEL.get(s, '—') if s else '—' }}</span>{%- endmacro -%}
+{%- macro placeholder(what) -%}
+<div class="placeholder"><strong>PLACEHOLDER</strong> — No {{ what }} data was supplied for this report. This is not the same as "none found". Add the <code>{{ what_key(what) }}</code> section to the input and regenerate.</div>
+{%- endmacro -%}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Supplier Monitoring Report</title>
+<style>
+:root{--ink:#111827;--muted:#5b6474;--line:#e3e6eb;--bg:#ffffff;--soft:#f6f7f9;
+--crit:#b42318;--crit-bg:#fdecea;--high:#a15c07;--high-bg:#fef4e5;--info:#475467;--info-bg:#eef0f3;
+--ok:#067647;--ok-bg:#e7f6ee;--brand:#1f3a5f}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--ink:#e6e8eb;--muted:#a3abb8;--line:#2d333b;--bg:#15181c;--soft:#1d2126;
+--crit:#ff8a80;--crit-bg:#3a1f1d;--high:#f6b65c;--high-bg:#382b17;--info:#c2c8d2;--info-bg:#262b31;--ok:#6fd3a0;--ok-bg:#16301f;--brand:#9cc0ea}}
+:root[data-theme="dark"]{--ink:#e6e8eb;--muted:#a3abb8;--line:#2d333b;--bg:#15181c;--soft:#1d2126;
+--crit:#ff8a80;--crit-bg:#3a1f1d;--high:#f6b65c;--high-bg:#382b17;--info:#c2c8d2;--info-bg:#262b31;--ok:#6fd3a0;--ok-bg:#16301f;--brand:#9cc0ea}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.45 -apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+.page{max-width:1050px;margin:0 auto;padding:28px 16px}
+h1{font-size:21px;margin:0 0 2px;color:var(--brand)}
+h2{font-size:16px;margin:0 0 10px;padding-bottom:6px;border-bottom:2px solid var(--brand);color:var(--brand)}
+h3{font-size:13.5px;margin:16px 0 6px}
+.muted{color:var(--muted)} .small{font-size:11.5px}
+.head{display:flex;justify-content:space-between;gap:16px;align-items:flex-end;flex-wrap:wrap;margin-bottom:12px}
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:10px 0 14px}
+.tile{border:1px solid var(--line);border-radius:8px;padding:9px 12px;background:var(--soft)}
+.tile b{display:block;font-size:22px;line-height:1.1}
+.tile span{font-size:11.5px;color:var(--muted)}
+.tile.crit b{color:var(--crit)} .tile.high b{color:var(--high)} .tile.ok b{color:var(--ok)}
+table{width:100%;border-collapse:collapse;font-size:12px}
+th{text-align:left;font-weight:600;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.03em;border-bottom:1px solid var(--line);padding:5px 6px}
+td{border-bottom:1px solid var(--line);padding:6px;vertical-align:top}
+tr{break-inside:avoid}
+.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.sev{display:inline-block;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:700;white-space:nowrap}
+.sev-critical{background:var(--crit-bg);color:var(--crit)} .sev-high{background:var(--high-bg);color:var(--high)}
+.sev-info,.sev-none{background:var(--info-bg);color:var(--info)}
+.pill{display:inline-block;padding:1px 7px;border-radius:999px;font-size:10.5px;background:var(--info-bg);color:var(--info);white-space:nowrap}
+.pill.warn{background:var(--high-bg);color:var(--high)}
+.status{display:inline-block;font-weight:700;padding:2px 10px;border-radius:6px}
+.st-Healthy{background:var(--ok-bg);color:var(--ok)} .st-Degraded,.st-No-data{background:var(--high-bg);color:var(--high)}
+.st-Down{background:var(--crit-bg);color:var(--crit)} .st-Not-provided{background:var(--info-bg);color:var(--info)}
+.box{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-top:12px}
+.grid2{display:grid;grid-template-columns:1.3fr 1fr;gap:12px}
+.placeholder{border:2px dashed var(--high);background:var(--high-bg);color:var(--ink);padding:10px 12px;border-radius:8px;margin:8px 0}
+.callout{border-left:4px solid var(--crit);background:var(--crit-bg);padding:8px 12px;border-radius:4px;margin:8px 0}
+.okline{border-left:4px solid var(--ok);background:var(--ok-bg);padding:8px 12px;border-radius:4px}
+ul.tight{margin:4px 0;padding-left:18px} ul.tight li{margin:2px 0}
+.section{break-before:page;margin-top:36px}
+.counts{color:var(--muted);font-size:11.5px}
+code{font-size:11px}
+.status-table td,.status-table th{padding:5px 4px}
+.status-table{font-size:11.5px}
+.wrap{overflow-x:auto}
+table.att{table-layout:fixed;min-width:680px}
+th.num{white-space:normal}
+h3{break-after:avoid}
+#page1{break-after:page}
+#page1 .tiles{margin:8px 0 10px}#page1 .tile{padding:7px 10px}#page1 .tile b{font-size:20px}
+#page1 .callout{margin:6px 0;padding:6px 10px}
+#page1 td{padding:5px 6px}
+@media (max-width:720px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.grid2{grid-template-columns:1fr}}
+@media print{.page{max-width:none;padding:0}.section{margin-top:0}.wrap{overflow:visible}}
+@page{size:Letter;margin:14mm 12mm 16mm}
+</style>
+</head>
+<body>
+<div class="page">
+
+<!-- =================================================== PAGE 1 ===== -->
+<section id="page1">
+  <div class="head">
+    <div>
+      <h1>{{ r.config.company_name }} · FSVP Supplier Monitoring Report</h1>
+      <div class="muted">Period: <strong>{{ r.config.label() }}</strong> · Data as of {{ fmt_dt(r.exported_at) if r.exported_at else 'unknown export time' }} · Generated {{ fmt_dt(r.generated_at) }}</div>
+    </div>
+    <div class="small muted">Full working assumptions: section 2</div>
+  </div>
+
+  {%- set crit_n = r.attention | selectattr('worst','equalto','critical') | list | length %}
+  {%- set high_n = r.attention | selectattr('worst','equalto','high') | list | length %}
+  <div class="tiles">
+    <div class="tile {{ 'crit' if crit_n else 'ok' }}"><b>{{ crit_n if 'suppliers' in r.present else '—' }}</b><span>active suppliers with critical items</span></div>
+    <div class="tile {{ 'high' if high_n else 'ok' }}"><b>{{ high_n if 'suppliers' in r.present else '—' }}</b><span>active suppliers with high items</span></div>
+    <div class="tile {{ 'ok' if r.health.status=='Healthy' else ('crit' if r.health.status=='Down' else 'high') }}"><b>{{ r.health.status }}</b><span>API &amp; FDA feed health</span></div>
+    <div class="tile {{ 'high' if r.issues else 'ok' }}"><b>{{ r.issues|length }}</b><span>data issues flagged (section 4)</span></div>
+  </div>
+
+  {%- set imp = assumptions | selectattr('important') | list %}
+  {%- if imp %}
+  <div class="callout small"><strong>Read with these caveats:</strong>
+    <ul class="tight">{% for a in imp %}<li>{{ a.text }}</li>{% endfor %}</ul></div>
+  {%- endif %}
+
+  <h3>Offenses requiring attention — most serious first</h3>
+  {%- if 'suppliers' not in r.present %}
+    {{ placeholder('supplier') }}
+  {%- elif 'fda_events' not in r.present and 'alerts' not in r.present %}
+    {{ placeholder('FDA event and alert') }}
+  {%- elif not r.attention %}
+    <div class="okline">No offenses or open critical/warning alerts for active suppliers in this period.</div>
+  {%- else %}
+  <div class="wrap"><table class="att">
+    <colgroup><col style="width:3%"><col style="width:17%"><col style="width:9%"><col style="width:33%"><col style="width:8%"><col style="width:8%"><col style="width:22%"></colgroup>
+    <thead><tr><th>#</th><th>Supplier</th><th>Severity</th><th>Most serious item · offense counts</th><th class="num">Last {{ r.config.recent_years }} yrs</th><th class="num">Open alerts</th><th>Action needed</th></tr></thead>
+    <tbody>
+    {%- for i in r.attention %}
+      <tr>
+        <td class="num">{{ loop.index }}</td>
+        <td><strong>{{ i.supplier }}</strong><br><span class="muted small">{{ i.country }}</span>
+          {%- if i.match != 'confirmed' %}<br><span class="pill warn">{{ 'match unconfirmed' if i.match=='unconfirmed' else 'some matches unconfirmed' }}</span>{% endif %}</td>
+        <td>{{ sev(i.worst) }}</td>
+        <td>{{ i.headline }}
+          {%- if i.counts %}<div class="counts">{% for k,v in i.counts.items() %}{{ v }} {{ k|lower }}{{ '' if v==1 else 's' }}{{ ', ' if not loop.last }}{% endfor %}{% if i.latest %} · latest {{ i.latest.isoformat() }}{% endif %}</div>{% endif %}
+          {%- if i.reevaluation and i.reevaluation not in i.headline %}<div class="counts">Reevaluation required: {{ i.reevaluation }}</div>{% endif %}</td>
+        <td class="num">{{ i.recent }}</td>
+        <td class="num">{{ i.open_alerts.critical + i.open_alerts.warning }}{% if i.open_alerts.critical %}<br><span class="small muted">{{ i.open_alerts.critical }} critical</span>{% endif %}</td>
+        <td class="small">{{ i.action }}</td>
+      </tr>
+    {%- endfor %}
+    </tbody></table></div>
+  {%- endif %}
+  {%- if r.attention and r.clear_active %}
+  <p class="small">No offenses found for the other {{ r.clear_active|length }} active supplier(s): {{ r.clear_active|join(', ') }}.</p>
+  {%- endif %}
+  {%- if r.archived_attention.suppliers %}
+  <p class="small muted">Not shown: {{ r.archived_attention.suppliers }} archived supplier(s) with {{ r.archived_attention.events }} offense record(s) on file ({{ r.archived_attention.critical_events }} critical). See section 3.</p>
+  {%- endif %}
+
+  <div class="box">
+    <h3 style="margin-top:0">API &amp; FDA data feed health <span class="status st-{{ r.health.status|replace(' ','-') }}">{{ r.health.status }}</span></h3>
+    {%- if not r.health.provided_health and not r.health.provided_runs %}
+      {{ placeholder('API health') }}
+    {%- else %}
+    <div>{{ r.health.reason }}</div>
+    <ul class="tight small">
+      {%- if r.health.provided_health %}
+      <li>Health checks in period: {{ r.health.checks_total }}; passing after known exclusions: {{ pct(r.health.pass_rate) }} (raw: {{ r.health.checks_total - r.health.snapshots_raw_fail }} of {{ r.health.checks_total }} reported "ok"). Latest: {{ fmt_dt(r.health.latest_at) }}.</li>
+      {%- else %}<li>{{ placeholder('API health-check') }}</li>{% endif %}
+      {%- for f in r.health.real_failures[:3] %}<li><strong>Failing:</strong> {{ f.check }} — {{ f.count }}×, last "{{ f.last_detail }}" ({{ fmt_dt(f.last_seen) }})</li>{% endfor %}
+      {%- if r.health.provided_runs %}
+      <li>FDA monitor runs: {{ r.health.runs_ok }} of {{ r.health.runs_total }} completed OK{% if r.health.runs_failed %}, <strong>{{ r.health.runs_failed }} failed</strong>{% endif %}. Last run {{ fmt_dt(r.health.last_run_at) }}{% if r.health.last_run_suppliers is not none %} ({{ r.health.last_run_suppliers }} suppliers checked){% endif %}.</li>
+      {%- else %}<li>{{ placeholder('FDA monitor-run') }}</li>{% endif %}
+      {%- for o in r.health.observations %}<li>Observation: {{ o }}</li>{% endfor %}
+    </ul>
+    {%- endif %}
+  </div>
+</section>
+
+<!-- =================================================== SUMMARY ===== -->
+<section class="section" id="summary">
+  <h2>2. Summary report</h2>
+  <h3 style="margin-top:0">Working assumptions</h3>
+  <ul class="tight small">{% for a in assumptions %}<li>{% if a.important %}<strong>{% endif %}{{ a.text }}{% if a.important %}</strong>{% endif %}</li>{% endfor %}</ul>
+
+  {%- if 'suppliers' not in r.present %}
+    {{ placeholder('supplier') }}
+  {%- else %}
+  {%- set s = r.summary %}
+  <div class="tiles">
+    <div class="tile"><b>{{ s.suppliers_total }}</b><span>suppliers on file</span></div>
+    <div class="tile"><b>{{ s.suppliers_active }}</b><span>active · {{ s.suppliers_archived }} archived</span></div>
+    <div class="tile {{ 'high' if s.reevaluation_active else 'ok' }}"><b>{{ s.reevaluation_active }}</b><span>active suppliers flagged for reevaluation</span></div>
+    <div class="tile"><b>{{ s.new_events_discovered if 'fda_events' in r.present else '—' }}</b><span>FDA records first found in period</span></div>
+  </div>
+  <div class="grid2">
+    <div>
+      <h3>FDA events in period</h3>
+      {%- if 'fda_events' not in r.present %}{{ placeholder('FDA event') }}{% else %}
+      <table><thead><tr><th></th><th class="num">Active suppliers</th><th class="num">Archived suppliers</th></tr></thead><tbody>
+        <tr><td>Total records</td><td class="num">{{ s.events_active.total }}</td><td class="num">{{ s.events_archived.total }}</td></tr>
+        <tr><td>{{ sev('critical') }}</td><td class="num">{{ s.events_active.by_severity.critical }}</td><td class="num">{{ s.events_archived.by_severity.critical }}</td></tr>
+        <tr><td>{{ sev('high') }}</td><td class="num">{{ s.events_active.by_severity.high }}</td><td class="num">{{ s.events_archived.by_severity.high }}</td></tr>
+        <tr><td>{{ sev('info') }}</td><td class="num">{{ s.events_active.by_severity.info }}</td><td class="num">{{ s.events_archived.by_severity.info }}</td></tr>
+        <tr><td>Confirmed match</td><td class="num">{{ s.events_active.confirmed }}</td><td class="num">{{ s.events_archived.confirmed }}</td></tr>
+        <tr><td>Unconfirmed (name match)</td><td class="num">{{ s.events_active.unconfirmed }}</td><td class="num">{{ s.events_archived.unconfirmed }}</td></tr>
+        <tr><td>Rejected (different company)</td><td class="num">{{ s.events_active.rejected }}</td><td class="num">{{ s.events_archived.rejected }}</td></tr>
+        <tr><td>Event date not recorded</td><td class="num">{{ s.events_active.undated }}</td><td class="num">{{ s.events_archived.undated }}</td></tr>
+      </tbody></table>
+      {%- if s.events_before_period %}<p class="small muted">{{ s.events_before_period }} record(s) dated before the period are excluded from these counts.</p>{% endif %}
+      {%- endif %}
+    </div>
+    <div>
+      <h3>By record type (active suppliers, excl. rejected)</h3>
+      {%- if 'fda_events' not in r.present %}{{ placeholder('FDA event') }}
+      {%- elif not s.events_active.by_source %}<p class="muted">None recorded.</p>
+      {%- else %}<table><tbody>{% for k,v in s.events_active.by_source.items() %}<tr><td>{{ k }}</td><td class="num">{{ v }}</td></tr>{% endfor %}</tbody></table>{% endif %}
+      <h3>Alerts</h3>
+      {%- if 'alerts' not in r.present %}{{ placeholder('alert') }}{% else %}
+      <table><tbody>
+        <tr><td>Open critical</td><td class="num">{{ s.alerts_open.critical }}</td></tr>
+        <tr><td>Open warning</td><td class="num">{{ s.alerts_open.warning }}</td></tr>
+        <tr><td>Open info</td><td class="num">{{ s.alerts_open.info }}</td></tr>
+        <tr><td>Open alerts on active suppliers</td><td class="num">{{ s.alerts_open_active }}</td></tr>
+        <tr><td>Resolved / dismissed</td><td class="num">{{ s.alerts_resolved }}</td></tr>
+        {%- if s.alerts_unattributed_open %}<tr><td>Open, not linked to a known supplier</td><td class="num">{{ s.alerts_unattributed_open }}</td></tr>{% endif %}
+      </tbody></table>{% endif %}
+      <h3>Active supplier set-up</h3>
+      <table><tbody>
+        {%- for k,v in s.fsvp_status_active.items() %}<tr><td>FSVP status: {{ k }}</td><td class="num">{{ v }}</td></tr>{% endfor %}
+        <tr><td>No FEI number on file</td><td class="num">{{ s.active_without_fei }}</td></tr>
+        <tr><td>Never checked against FDA</td><td class="num">{{ s.active_never_checked }}</td></tr>
+      </tbody></table>
+    </div>
+  </div>
+
+  <h3>Reportable events — active suppliers</h3>
+  {%- if 'fda_events' not in r.present %}{{ placeholder('FDA event') }}
+  {%- elif not r.reportable_events %}<p class="muted">No reportable FDA events for active suppliers in this period.</p>
+  {%- else %}
+  <div class="wrap"><table>
+    <thead><tr><th>Supplier</th><th>Severity</th><th>Type</th><th>Date</th><th>Classification</th><th>Summary</th><th>Match</th></tr></thead>
+    <tbody>{% for e in r.reportable_events %}
+      <tr><td>{{ e.supplier }}</td><td>{{ sev(e.severity) }}</td><td>{{ e.source_label }}</td>
+        <td class="num">{{ e.event_date.isoformat() if e.event_date else 'Not recorded' }}</td>
+        <td class="small">{{ e.classification or '—' }}</td><td class="small">{{ e.summary or '—' }}</td>
+        <td>{% if e.match_status=='unconfirmed' %}<span class="pill warn">unconfirmed</span>{% else %}<span class="pill">confirmed</span>{% endif %}</td></tr>
+    {%- endfor %}</tbody></table></div>
+  {%- endif %}
+  {%- endif %}
+</section>
+
+<!-- ============================================ SUPPLIER STATUS ===== -->
+<section class="section" id="suppliers">
+  <h2>3. Supplier status list</h2>
+  {%- if 'suppliers' not in r.present %}{{ placeholder('supplier') }}
+  {%- elif not r.supplier_status %}<p class="muted">The supplier list was supplied but is empty.</p>
+  {%- else %}
+  <p class="small muted">All {{ r.supplier_status|length }} suppliers on file. Active suppliers first, then archived; within each, most urgent first. Offense counts cover the reporting period and exclude rejected matches.</p>
+  <div class="wrap"><table class="status-table">
+    <thead><tr><th style="width:30%">Supplier</th><th>Scope</th><th>Status</th><th>Worst</th><th class="num">Offenses<br>conf / unconf</th><th class="num">Open<br>alerts</th><th>FSVP</th><th>FEI</th><th>Last FDA check</th><th>Last evaluation</th></tr></thead>
+    <tbody>{% for s in r.supplier_status %}
+      <tr><td><strong>{{ s.name }}</strong> <span class="muted small">{{ s.country }}</span>
+          {%- if s.reevaluation %}<div class="counts">Reevaluation: {{ s.reevaluation }}</div>{% endif %}</td>
+        <td>{{ s.scope }}</td><td>{{ s.overall }}</td><td>{{ sev(s.worst) }}</td>
+        <td class="num">{{ s.confirmed }} / {{ s.unconfirmed }}</td><td class="num">{{ s.open_alerts }}</td>
+        <td class="small">{{ s.fsvp_status }}</td><td class="small">{{ s.fei }}</td>
+        <td class="small">{{ fmt_d(s.last_checked) if s.last_checked else 'Never' }}</td>
+        <td class="small">{{ s.last_evaluation.isoformat() if s.last_evaluation else 'Not recorded' }}</td></tr>
+    {%- endfor %}</tbody></table></div>
+  {%- endif %}
+</section>
+
+<!-- ============================================ DATA & METHOD ===== -->
+<section class="section" id="appendix">
+  <h2>4. Data quality, health detail and method</h2>
+  <h3 style="margin-top:0">Data-quality issues</h3>
+  {%- if not r.issues %}<p class="muted">No data-quality issues were found in the input.</p>{% else %}
+  <div class="wrap"><table><thead><tr><th>Section</th><th>Record</th><th>Problem</th><th>Action taken</th></tr></thead><tbody>
+  {%- for i in r.issues %}<tr><td>{{ i.section }}</td><td class="small"><code>{{ i.record_id }}</code></td><td class="small">{{ i.problem }}</td><td class="small">{{ i.action }}</td></tr>{% endfor %}
+  </tbody></table></div>{% endif %}
+
+  <h3>API health detail</h3>
+  {%- if not r.health.provided_health %}{{ placeholder('API health-check') }}{% else %}
+  <ul class="tight small">
+    <li>Health checks recorded {{ fmt_dt(r.data_span.health_first) }} to {{ fmt_dt(r.data_span.health_last) }}.</li>
+    <li>Snapshots reporting overall "fail": {{ r.health.snapshots_raw_fail }}; still failing after known false positives are excluded: {{ r.health.snapshots_fail_after_exclusions }}.</li>
+    <li>Known false positives excluded: {{ r.health.false_positives }} ({% for n,d in r.config.false_positive_checks %}"{{ n }}" while "{{ d }}"{{ ', ' if not loop.last }}{% endfor %}).</li>
+    {%- if r.health.real_failures %}{% for f in r.health.real_failures %}<li>Failing check: {{ f.check }} — {{ f.count }} snapshot(s), last "{{ f.last_detail }}"</li>{% endfor %}{% else %}<li>No other check failed in the period.</li>{% endif %}
+  </ul>{% endif %}
+  {%- if r.health.provided_runs %}
+  <h3>FDA monitor run notes</h3>
+  {%- if not r.health.run_notes %}<p class="muted small">No errors or notes recorded by monitor runs.</p>{% else %}
+  <table><thead><tr><th>Note</th><th class="num">Runs</th><th>First</th><th>Last</th></tr></thead><tbody>
+  {%- for n in r.health.run_notes %}<tr><td class="small">{{ n.note }}</td><td class="num">{{ n.count }}</td><td class="small">{{ fmt_dt(n.first) }}</td><td class="small">{{ fmt_dt(n.last) }}</td></tr>{% endfor %}
+  </tbody></table>{% endif %}{% endif %}
+
+  <h3>How severity is assigned</h3>
+  <table><tbody>
+    <tr><td>{{ sev('critical') }}</td><td class="small">Warning letter, compliance action, import refusal, import alert (DWPE), OAI inspection, Class I recall; open critical alert.</td></tr>
+    <tr><td>{{ sev('high') }}</td><td class="small">Form 483 citation, VAI inspection, Class II recall; open warning alert; supplier flagged for FSVP reevaluation.</td></tr>
+    <tr><td>{{ sev('info') }}</td><td class="small">NAI inspection, Class III recall, other records. Listed in counts only.</td></tr>
+  </tbody></table>
+  <p class="small muted">Page 1 ordering: worst severity, then confirmed before name-matched-only records, then suppliers with records in the last {{ r.config.recent_years }} years, then most recent record date. FDA event dates as published by FDA; times shown in US Eastern. Generator v{{ version }}.</p>
+</section>
+
+</div>
+</body>
+</html>
