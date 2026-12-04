@@ -18,6 +18,7 @@ python -m vettly_report data/vettly_export_2026-12-04.json --month 2026-11 --out
 python -m vettly_report data/vettly_export_2026-12-04.json --out out            # all records to date
 python -m vettly_report data/export.json --start 2026-11-01 --end 2026-11-30 --label "November 2026"
 python -m vettly_report data/export.json --no-pdf                                # HTML only
+python -m vettly_report data/export.json --month 2026-11 --email html             # + email payload
 
 # 3. Test
 python -m pytest -q
@@ -52,7 +53,7 @@ One JSON object keyed by section (what `sql/export.sql` produces). A directory h
 | Report section | Built from | Logic |
 |---|---|---|
 | **1. Page 1: offenses** | `suppliers` (active only), `fda_events`, `alerts` | One row per active supplier with an offense. Ordered by worst severity, then confirmed before name-match-only evidence, then suppliers with records in the last 3 years, then latest record date. Lists the active suppliers with no offenses, and a one-line count for archived suppliers. |
-| **1. Page 1: API health** | `health_checks`, `monitor_runs` | Status is Healthy / Degraded / Down / No data / Not provided. Known false positives are excluded (see below). Server functions answering HTTP 404 are raised as an observation. |
+| **1. Page 1: API health** | `health_checks`, `monitor_runs` | Status is Healthy / Degraded / Down / No data / Not provided. Known false positives are excluded (see below). Expected HTTP replies (e.g. 404 from supplier-upload for its dummy-token ping) are defined by the health check itself. |
 | **1. Page 1: caveats** | assumptions marked important | Partial coverage, unconfirmed matches, feed gaps, missing sections, data issues. |
 | **2. Summary** | everything | Full assumptions list, supplier counts, FDA events by severity / match status / type (active vs archived), alerts, set-up gaps, and the reportable-event list for active suppliers. |
 | **3. Supplier status list** | `suppliers`, `facilities`, events, alerts | Every supplier, active first, then by urgency. Status: *Action required* (confirmed critical event, reevaluation flag or open critical alert), *Review*, *Not monitored*, *No issues found*, *FSVP not required*. |
@@ -76,6 +77,22 @@ An **offense** is any Critical or High item. Records a reviewer rejected as a di
 
 `ReportConfig.false_positive_checks` lists `(check name, detail substring)` pairs that are excluded from health status. By default this covers the health-check job reporting its own run as `running`, which is always a "fail" while it executes. Every exclusion is counted and stated in the report.
 
+## Emailing the report
+
+`--email html|pdf|both` also writes `<stem>.email.json` and `<stem>.email.sql`. The email body is a summary of page 1 (caveats, offenses, API health) with inline styles, and the chosen report file(s) are attached (`html` keeps the payload around 60 KB; the PDF adds about 300 KB).
+
+To send it, run the `.email.sql` statement against the Vettly database (Supabase SQL editor or the Supabase connector):
+
+```sql
+select private.send_monthly_report($vettly${...payload...}$vettly$::jsonb);
+```
+
+`private.send_monthly_report` posts the payload to the app's `fsvp-notify` function with the stored cron secret, so whoever sends never handles the secret. `fsvp-notify` emails it through Resend to the **digest recipients** (Vettly → Settings → Email: the digest recipient list plus everyone with a digest role, admins by default) and records the result in `public.email_log` with kind `monthly_report`.
+
+**One-time setup:** add the Supabase Edge Function secrets `RESEND_API_KEY` (from a Resend account) and `EMAIL_FROM` (an address on a domain verified in Resend). Until then every email is logged as `not_configured` and nothing is sent.
+
+Limits enforced by `fsvp-notify`: body under 200 KB; at most 3 attachments, `.pdf` or `.html` only, 8 MB total.
+
 ## Error handling
 
 * Bad records never stop a run. Each problem is logged as an issue (section, record, problem, action taken) and shown in section 4.
@@ -93,10 +110,12 @@ vettly_report/
   aggregate.py    page-1 ranking, summary counts, supplier status, health summary
   assumptions.py  working assumptions with stable codes
   render.py       Jinja2 → HTML, Playwright/Chromium → PDF
+  email.py        monthly email payload (summary body + attachments) and its SQL
   templates/report.html.j2
   cli.py          command line
-tests/            56 tests: validation, severity + ordering, aggregation, health,
-                  assumptions, placeholders, rendering, CLI, page-1-fits-one-page PDF check
+tests/            65 tests: validation, severity + ordering, aggregation, health,
+                  assumptions, placeholders, rendering, email payload, CLI,
+                  page-1-fits-one-page PDF check
 sql/export.sql    Supabase export query
 ```
 
