@@ -1265,8 +1265,8 @@ label.fda-lock::after { content: "🔒 From FDA"; display: inline-block; margin-
 .fac-insp-d { grid-area: d; white-space: nowrap; }
 .fac-insp-row .rp-pill { grid-area: p; justify-self: start; white-space: nowrap; }
 .fac-insp-row > a { grid-area: l; white-space: nowrap; font-size: 12px; }
-.fac-insp-s { grid-area: s; grid-column: auto; color: var(--muted, #667085); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
-@media (max-width: 700px) { .fac-insp-row { grid-template-columns: auto 1fr auto; } .fac-insp-s { grid-column: auto; } }
+.fac-insp-s { grid-area: s; grid-column: 1 / -1; color: var(--muted, #667085); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
+@media (max-width: 700px) { .fac-insp-row { grid-template-columns: auto 1fr auto; } .fac-insp-s { grid-column: 1 / -1; } }
 
 /* FDA records: collapsible dropdown on the supplier page */
 .fda-drop > summary { list-style: none; cursor: pointer; user-select: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
