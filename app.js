@@ -515,7 +515,7 @@ async function supplierWorkspace(id, tab) {
           <label class="wide">Notes<textarea name="notes">${esc(s.notes ?? "")}</textarea></label>
           <div class="wide edit-only"><button class="primary" type="submit">Save details</button></div>
         </form></div>
-      <div class="card" id="fda"><div class="card-head"><h2>FDA records${fk ? " — " + esc(fk.label) : ""} <span class="muted small">(${ev.length})</span></h2>${fk ? linkBtn(`#/suppliers/${id}/overview`, "Show all FDA records") : ""}</div>
+      <details class="card fda-drop" id="fda" ${P.get("event") || fk ? "open" : ""}><summary class="card-head"><h2>FDA records${fk ? " — " + esc(fk.label) : ""} <span class="muted small">(${ev.length})</span></h2>${fk ? linkBtn(`#/suppliers/${id}/overview`, "Show all FDA records") : ""}</summary>
         <p class="help">Pulled automatically every day. ${s.fei_number ? "" : "<strong>No FEI yet, so only recalls are checked (by company name).</strong>"} ${s.fei_number ? `<a href="${fdaProfile(s.fei_number)}" target="_blank" rel="noopener">FDA firm profile, incl. import alerts ↗</a>` : ""}</p>
         ${ev.length ? ev.map((e) => `<div class="event ${["compliance_action", "warning_letter", "import_refusal"].includes(e.source) || /OAI|^Class I$/.test(e.classification ?? "") ? "critical" : /VAI|Class II/.test(e.classification ?? "") || e.source === "citation" ? "warning" : ""} ${P.get("event") === e.id ? "focus" : ""}" id="ev-${esc(e.id)}">
           <strong>${esc(EV_LABEL[e.source] ?? e.source.replace(/_/g, " "))}</strong> ${e.classification ? badge("muted", clsLabel(e.classification)) : ""} <span class="muted">${fmtDate(e.event_date)} · FDA ID ${esc(e.external_id)}</span>
@@ -523,7 +523,7 @@ async function supplierWorkspace(id, tab) {
           <div class="actions">${e.url ? `<a href="${esc(e.url)}" target="_blank" rel="noopener">View at FDA ↗</a>` : ""}${canEdit() ? linkBtn(`#/capas/new?supplier=${id}&source=fda_finding&event=${e.id}&issue=${encodeURIComponent(e.source.replace(/_/g, " ") + " " + (e.classification ?? "") + " " + (e.event_date ?? ""))}`, "Open CAPA") : ""}</div>
           ${e.needs_match_review && canEdit() ? `<div class="match"><span>Matched by company name. <strong>Is this really this supplier?</strong></span><button data-match="${esc(e.id)}" data-ok="1">Yes, it's them</button><button data-match="${esc(e.id)}" data-ok="0">No, different company</button></div>` : ""}
         </div>`).join("") : empty("No FDA records found", "Nothing on file at FDA for this supplier so far.")}
-      </div>`;
+      </details>`;
       if (fk) setTimeout(() => $("#fda")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
       $("#sup-form").addEventListener("submit", async (e) => {
         e.preventDefault();
@@ -2023,7 +2023,7 @@ function healthCard(rows) {
 
 // Quiet refresh: every 2 hours (and when the tab comes back after a while) re-check sign-in, re-load the
 // current screen's data unless someone is typing, and offer a reload when a newer app version is published.
-const APP_VERSION = "2026.12.02-12";
+const APP_VERSION = "2026.12.04-1";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
