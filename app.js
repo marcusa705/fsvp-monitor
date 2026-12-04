@@ -415,7 +415,7 @@ async function suppliersList() {
   view.innerHTML = `
     ${head("Suppliers", "Click a supplier to open its workspace.", canEdit() ? linkBtn("#/suppliers/new", "+ Add supplier (not in NetSuite)") + linkBtn("#/onboard", "+ Onboard supplier / link item", "primary") : "")}
     <div class="toolbar">
-      <input id="f-search" type="search" placeholder="Search name, country, FEI or DUNS…" aria-label="Search suppliers">
+      <input id="f-search" type="search" placeholder="Search name, country, FEI, DUNS or FDA registration no.…" aria-label="Search suppliers">
       <select id="f-filter" aria-label="Show">${opts([["food", "Food suppliers"], ["", "All suppliers"], ["blocked", "Blocked (On Hold / expired verification)"], ["reeval", "Need re-evaluation"], ["nofei", "Missing FEI"], ["incomplete", "Setup not finished"], ...STATUSES.map((s) => [s, "Status: " + STATUS_LABEL[s]])], qs().get("filter") ?? "food")}</select>
       <span id="f-count" class="muted"></span>
     </div>
@@ -424,7 +424,7 @@ async function suppliersList() {
   const draw = () => {
     const t = $("#f-search").value.toLowerCase(), f = $("#f-filter").value;
     const keep = (r) => ({ "": true, food: r.fsvp_status !== "not_required", blocked: !!r._g, reeval: r.reevaluation_required, nofei: !r.fei_number && r.fsvp_status !== "not_required", incomplete: r.fsvp_status !== "not_required" && r._st.done < 5 }[f] ?? r.fsvp_status === f);
-    const list = D.suppliers.filter((r) => keep(r) && (!t || [r.name, r.country, r.fei_number, r.duns, r.netsuite_vendor_id].some((x) => String(x ?? "").toLowerCase().includes(t))));
+    const list = D.suppliers.filter((r) => keep(r) && (!t || [r.name, r.country, r.fei_number, r.duns, r.netsuite_vendor_id, r.ffr_number, ...(D.facilities ?? []).filter((f) => f.supplier_id === r.id && !f.archived_at).map((f) => f.ffr_number)].some((x) => String(x ?? "").toLowerCase().includes(t))));
     $("#f-count").textContent = `${list.length} shown`;
     $("#sup-list").innerHTML = list.map((r) => `<a class="sup" href="#/suppliers/${esc(r.id)}">
       <div class="sup-name"><strong>${esc(r.name)}</strong>${coTag(r.company_id)}${r.source === "manual" ? ` <span class="co-tag">Not in NetSuite</span>` : ""}<span class="muted">${esc(r.country ?? "")}${r.fei_number ? " · FEI " + esc(r.fei_number) : ""} · ${plural(D.activeLinks(r.id).length, "item")}</span></div>
@@ -2023,7 +2023,7 @@ function healthCard(rows) {
 
 // Quiet refresh: every 2 hours (and when the tab comes back after a while) re-check sign-in, re-load the
 // current screen's data unless someone is typing, and offer a reload when a newer app version is published.
-const APP_VERSION = "2026.12.04-4";
+const APP_VERSION = "2026.12.04-5";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
@@ -2217,13 +2217,20 @@ async function adminSetup() {
 // ---------- Left menu: the suppliers we monitor, each opening its own tabs ----------
 let MENU_SUPS = [], MENU_EVENTS = [], MENU_LINKS = [], MENU_ARCH = [], MENU_HIDDEN = [];
 const SUP_DOT = { approved: "ok", conditional: "warn", watch: "warn", pending: "warn", hold: "bad" };
+// Facilities (FEI + FDA registration numbers) for the left panel: FDA link status and registration-number search.
+let MENU_FACS = [];
+// "Monitoring" only when the supplier is tied to FDA records: its own FEI, a facility FEI, or an FDA record that is a
+// confirmed match. Otherwise FDA can only be searched by name, so the panel says "Not linked to FDA" (Marcus, Dec 4).
+const fdaLinked = (s) => !!s.fei_number || MENU_FACS.some((f) => f.supplier_id === s.id && f.fei_number)
+  || MENU_EVENTS.some((e) => e.supplier_id === s.id && !e.match_rejected && !e.needs_match_review);
 async function loadSupplierMenu() {
-  const [a, b, c] = await Promise.all([
+  const [a, b, c, fa] = await Promise.all([
     sb.from("suppliers").select("*").neq("fsvp_status", "not_required").order("name"),
     sb.from("fda_events").select("supplier_id,source,event_date,classification,needs_match_review,match_rejected"),
     sb.from("supplier_foods").select("supplier_id,manufacturer_fei,active,link_status"),
+    sb.from("supplier_facilities").select("supplier_id,fei_number,ffr_number").is("archived_at", null),
   ]);
-  MENU_SUPS = (a.data ?? []).filter((s) => !s.archived_at); MENU_ARCH = (a.data ?? []).filter((s) => s.archived_at && !s.hidden_at); MENU_HIDDEN = (a.data ?? []).filter((s) => s.hidden_at); // archived still show in search MENU_EVENTS = b.data ?? []; MENU_LINKS = c.data ?? [];
+  MENU_SUPS = (a.data ?? []).filter((s) => !s.archived_at); MENU_ARCH = (a.data ?? []).filter((s) => s.archived_at && !s.hidden_at); MENU_HIDDEN = (a.data ?? []).filter((s) => s.hidden_at); // archived still show in search MENU_EVENTS = b.data ?? []; MENU_LINKS = c.data ?? []; MENU_FACS = fa.data ?? [];
   paintSupplierMenu();
 }
 let SM_PAGE = 0, SM_LAST = null, SM_F = ""; const SM_PER = 10;
@@ -2247,7 +2254,7 @@ function paintSupplierMenu() {
   box.innerHTML = shown.map((s) => { const sc = supplierScore(s, MENU_EVENTS, MENU_LINKS); const n = items(s.id);
     return `<div class="sm-row">${canEdit() ? `<span class="sm-arch" aria-hidden="true">${ARCHIVE_ICON}<span>Archive</span></span>` : ""}<a href="#/suppliers/${s.id}" class="sm-sup ${s.id === activeId ? "active" : ""}" data-sid="${s.id}" draggable="false" title="${esc(s.name)}">
       <span class="av-wrap">${avatar(s.name)}<span class="sm-dot sm-${sc.band}" title="FDA score ${sc.score}% (${SCORE_WORD[sc.band]})" aria-label="FDA score ${sc.score}%"></span></span>
-      <span class="sm-text"><span class="sm-name">${esc(s.name)}</span><span class="sm-desc">${esc([s.country, ["watch", "hold"].includes(s.fsvp_status) ? STATUS_LABEL[s.fsvp_status] : "Monitoring"].filter(Boolean).join(" · "))}</span></span></a></div>`; }).join("")
+      <span class="sm-text"><span class="sm-name">${esc(s.name)}</span><span class="sm-desc">${esc([s.country, ["watch", "hold"].includes(s.fsvp_status) ? STATUS_LABEL[s.fsvp_status] : fdaLinked(s) ? "Monitoring" : "Not linked to FDA"].filter(Boolean).join(" · "))}</span></span></a></div>`; }).join("")
     || `<div class="muted small sm-empty">${MENU_SUPS.length ? "No supplier matches" : "No suppliers yet"}</div>`;
   let pager = $("#sm-pager");
   if (!pager) { pager = document.createElement("div"); pager.id = "sm-pager"; pager.className = "sm-pager"; }
@@ -4683,7 +4690,7 @@ function taNear(a, b) {
 // city/country 50 · product/SKU 45 · one-typo word match 30.
 function taScore(s, q, products = "") {
   const n = taNorm(s.name), words = q.split(" ");
-  const ids = [s.fei_number, s.duns, s.netsuite_vendor_id].filter(Boolean).map((x) => String(x).replace(/\D/g, "") || taNorm(x));
+  const ids = [s.fei_number, s.duns, s.netsuite_vendor_id, s.ffr_number, ...MENU_FACS.filter((f) => f.supplier_id === s.id).map((f) => f.ffr_number)].filter(Boolean).map((x) => String(x).replace(/\D/g, "") || taNorm(x));
   const qd = q.replace(/\D/g, "");
   if (n === q) return 100;
   if (qd.length >= 4 && ids.some((id) => id === qd || id.startsWith(qd))) return 95;
