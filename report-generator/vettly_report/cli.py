@@ -21,6 +21,7 @@ from .aggregate import build_report
 from .assumptions import build_assumptions
 from .config import ReportConfig
 from .load import InputError, load
+from .email import build_payload, sql_statement, write_payload
 from .render import render_html, render_pdf
 
 log = logging.getLogger("vettly_report")
@@ -43,6 +44,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--out", default="out", help="output directory (default: ./out)")
     ap.add_argument("--name", default=None, help="output file stem (default derived from period)")
     ap.add_argument("--no-pdf", action="store_true", help="write HTML only")
+    ap.add_argument("--email", choices=("none", "html", "pdf", "both"), default="none",
+                    help="also write the email payload (<stem>.email.json and .email.sql) with the "
+                         "chosen report file(s) attached; 'html' keeps the payload small")
     ap.add_argument("-v", "--verbose", action="store_true")
     return ap.parse_args(argv)
 
@@ -106,6 +110,24 @@ def main(argv: list[str] | None = None) -> int:
             return 3
         summary["pdf_pages"] = pages
         log.info("wrote %s", pdf_path)
+    if a.email != "none":
+        attach = []
+        if a.email in ("html", "both"):
+            attach.append(html_path)
+        if a.email in ("pdf", "both"):
+            if a.no_pdf or not (out / f"{stem}.pdf").exists():
+                log.error("--email %s needs the PDF; remove --no-pdf", a.email)
+                return 2
+            attach.append(out / f"{stem}.pdf")
+        try:
+            payload = build_payload(report, attach)
+        except ValueError as e:
+            log.error("email payload not written: %s", e)
+            return 3
+        jp = write_payload(payload, out / f"{stem}.email.json")
+        (out / f"{stem}.email.sql").write_text(sql_statement(payload), encoding="utf-8")
+        summary["email_payload"] = str(jp)
+        log.info("wrote %s (+ .email.sql)", jp)
     if report.issues:
         log.warning("%d data-quality issue(s) flagged in the report (section 4)", len(report.issues))
     print(json.dumps(summary))
