@@ -2023,7 +2023,7 @@ function healthCard(rows) {
 
 // Quiet refresh: every 2 hours (and when the tab comes back after a while) re-check sign-in, re-load the
 // current screen's data unless someone is typing, and offer a reload when a newer app version is published.
-const APP_VERSION = "2026.12.04-2";
+const APP_VERSION = "2026.12.04-3";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
@@ -5149,5 +5149,39 @@ window.addEventListener("hashchange", () => { const m = location.hash.match(/^#\
     else location.hash = "#/";
   });
   sync();
+})();
+// ---------- collapsed-menu hover labels ----------
+// When the left menu is collapsed to icons, hovering (or keyboard-focusing) an icon shows its name.
+(() => {
+  const sb = document.getElementById("sidebar");
+  if (!sb) return;
+  const tip = document.createElement("div");
+  tip.className = "rail-tip"; tip.id = "rail-tip"; tip.setAttribute("role", "tooltip"); tip.hidden = true;
+  document.body.appendChild(tip);
+  const label = (el) => {
+    const s = el.querySelector("svg.nav-ic + span");
+    return (s ? s.textContent : el.textContent).trim().replace(/\s+/g, " ");
+  };
+  const target = (e) => e.target.closest && e.target.closest("#sidebar a, #sidebar button, #sidebar summary");
+  const hide = () => { tip.hidden = true; };
+  const show = (el) => {
+    if (!document.body.classList.contains("rail") || !el.querySelector("svg.nav-ic")) return hide();
+    const text = label(el);
+    if (!text) return hide();
+    tip.textContent = text;
+    tip.hidden = false;
+    const r = el.getBoundingClientRect();
+    tip.style.top = Math.round(r.top + r.height / 2) + "px";
+    tip.style.left = Math.round(r.right + 10) + "px";
+    el.setAttribute("aria-describedby", "rail-tip");
+  };
+  sb.addEventListener("mouseover", (e) => { const el = target(e); el ? show(el) : hide(); });
+  sb.addEventListener("mouseleave", hide);
+  sb.addEventListener("focusin", (e) => { const el = target(e); if (el) show(el); });
+  sb.addEventListener("focusout", hide);
+  sb.addEventListener("click", hide);
+  window.addEventListener("scroll", hide, true);
+  const t = document.getElementById("rail-toggle");
+  if (t) t.addEventListener("click", hide);
 })();
 boot();
