@@ -1276,3 +1276,7 @@ label.fda-lock::after { content: "🔒 From FDA"; display: inline-block; margin-
 .fda-drop[open] > summary::after { transform: rotate(-135deg); margin-bottom: -4px; }
 .fda-drop:not([open]) { padding-bottom: var(--space-4, 16px); }
 .fda-drop[open] > summary { margin-bottom: var(--space-3, 12px); }
+
+/* Back button in the top bar */
+.back-btn { display: inline-flex; align-items: center; gap: 4px; margin-left: var(--space-2, 8px); font-weight: 600; white-space: nowrap; }
+.back-btn.hidden { display: none; }
