@@ -2023,7 +2023,7 @@ function healthCard(rows) {
 
 // Quiet refresh: every 2 hours (and when the tab comes back after a while) re-check sign-in, re-load the
 // current screen's data unless someone is typing, and offer a reload when a newer app version is published.
-const APP_VERSION = "2026.12.04-3";
+const APP_VERSION = "2026.12.04-4";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
@@ -2434,6 +2434,7 @@ function openAddSupplier(prefill = {}) {
       ${act.length > 1 ? `<label>Company<select name="company_id" required>${opts([["", "— choose —"], ...act.map((c) => [c.id, c.name])], CO ?? "")}</select></label>` : ""}
       <label class="wide">Supplier name<input name="name" required placeholder="Start typing to search the app and FDA records"></label>
       <div class="wide sn-fda hidden" id="sn-fda" role="status"></div>
+      <label class="wide">Facility name <span class="muted small">(the plant or site; filled in from FDA when you pick a record, or type it)</span><input name="facility_name" maxlength="200" placeholder="e.g. Main plant, Lima" autocomplete="off"></label>
       <label>Country (2-letter code)<input name="country" required maxlength="2" placeholder="e.g. PT" style="text-transform:uppercase"></label>
       <label>FDA FEI (if known)<input name="fei_number" inputmode="numeric"></label>
       <label class="wide">Address<textarea name="address" rows="3" placeholder="Street&#10;City, region, postal code&#10;Country"></textarea></label>
@@ -2482,6 +2483,7 @@ function openAddSupplier(prefill = {}) {
     if (!String(d.name ?? "").trim()) return form.elements.name.focus();
     const country = String(d.country ?? "").trim().toUpperCase();
     const fei = String(d.fei_number ?? "").replace(/\D/g, "");
+    const facName = String(d.facility_name ?? "").trim().slice(0, 200); // saved as a facility, not on the supplier
     const row = { company_id, name: d.name.trim(), country, address: d.address || null, supplier_type: "unknown" /* removed from the form (Marcus, Dec 1) */,
       fei_number: fei ? Number(fei) : null, duns: d.duns || null, contact_name: d.contact_name || null,
       contact_email: d.contact_email || null, products: null /* removed (Marcus, Dec 1) */, fsvp_status: "pending", source: "manual", notes: form.dataset.fda ? `Added by hand (not in NetSuite). Name, FEI and address taken from FDA records (${form.dataset.fda}).` : "Added by hand (not in NetSuite)" };
@@ -2501,7 +2503,7 @@ function openAddSupplier(prefill = {}) {
           <span class="ta-main"><strong>${esc(x.name)}</strong><span class="ta-meta">${esc([x.city, x.country, `FEI ${x.fei}`].filter(Boolean).join(" · "))}</span></span>
           <span class="ta-badges">${strong(x) ? `<span class="rp-pill rp-ok">Best match</span>` : ""}${taFdaBadges(x)}</span></label>`).join("")}</div>
         <div class="sn-fac-tools"><button type="button" class="link" data-all>Select all</button> · <button type="button" class="link" data-none>Clear</button> <span class="muted small" id="sn-count"></span></div>`
-      : failed ? "" : `<div class="ta-note">FDA has no inspected facility that matches this name. You can still monitor the supplier: the daily FDA check watches its recalls, and facilities can be added later.</div>`}
+      : failed ? "" : `<div class="ta-note">FDA has no inspected facility that matches this name. You can still monitor the supplier: the daily FDA check watches its recalls, and facilities can be added later.${facName ? ` <strong>${esc(facName)}</strong> will be saved as its facility.` : ""}</div>`}
       <div class="sn-actions"><button type="button" data-back>Back</button><button type="button" class="primary" data-save></button></div>`;
     const boxes = $$("input[name=fac]", step2), save = $("[data-save]", step2);
     const count = () => { const n = boxes.filter((b) => b.checked).length; save.textContent = n ? `Monitor supplier + ${n} ${n === 1 ? "facility" : "facilities"}` : "Monitor supplier"; const c = $("#sn-count", step2); if (c) c.textContent = `${n} of ${boxes.length} selected`; };
@@ -2519,6 +2521,15 @@ function openAddSupplier(prefill = {}) {
       const facRow = (x, archived) => ({ supplier_id: s.id, name: x.name, city: x.city ?? null, country: taCountryCode(x.country) || country || null, address: x.full_address ?? x.address ?? null,
         fei_number: Number(x.fei), fda_locked: true, fda_source: `Picked from FDA records (FEI ${x.fei}, ${today()})`, ...(archived ? { archived_at: new Date().toISOString(), archived_by: me?.email ?? null, notes: "Not monitored (left unticked when the supplier was added)" } : {}) });
       const facRows = [...chosen.map((x) => facRow(x, false)), ...declined.map((x) => facRow(x, true))];
+      // Facility name from the first screen (typed, or filled from the FDA pick). If it belongs to a ticked FDA facility
+      // (same FEI) and differs from FDA's legal name, it becomes that facility's short name; otherwise it is saved as the
+      // supplier's own facility, entered by hand (e.g. a supplier FDA has no record of).
+      if (facName) {
+        const own = facRows.find((r) => !r.archived_at && fei && String(r.fei_number) === fei);
+        if (own) { if (facName !== own.name) own.short_name = facName; }
+        else facRows.unshift({ supplier_id: s.id, name: facName, country: country || null, address: row.address ?? null,
+          fei_number: fei && !facRows.some((r) => String(r.fei_number) === fei) ? Number(fei) : null, fda_locked: false, created_by: me?.email ?? null });
+      }
       if (facRows.length) { try { await q(sb.from("supplier_facilities").insert(facRows)); } catch (err) { toast(`Supplier saved, but the facilities couldn't be: ${err.message}`, 7000); } }
       FAC_SYNCED.add(s.id); // the user just chose; no automatic additions this session
       close();
@@ -4852,7 +4863,7 @@ supplierTypeahead($("#sm-filter"), {
 const FDA_LOCKED = ["name", "fei_number", "country", "address"];
 function lockFromFda(form, x) {
   const f = form.elements, cc = taCountryCode(x.country);
-  f.name.value = x.name; f.fei_number.value = x.fei ?? ""; f.country.value = cc || f.country.value; f.address.value = x.full_address || x.address || "";
+  f.name.value = x.name; f.fei_number.value = x.fei ?? ""; f.country.value = cc || f.country.value; f.address.value = x.full_address || x.address || ""; if (f.facility_name) f.facility_name.value = x.name ?? "";
   for (const k of FDA_LOCKED) { const el = f[k]; if (!el) continue; el.readOnly = true; el.classList.add("fda-locked"); el.setAttribute("aria-readonly", "true"); el.closest("label")?.classList.add("fda-lock"); }
   form.dataset.fda = [x.fei ? `FEI ${x.fei}` : null, x.city, x.country].filter(Boolean).join(", ");
   const box = $("#sn-fda", form);
@@ -4867,7 +4878,7 @@ function lockFromFda(form, x) {
 function unlockFda(form) {
   const f = form.elements;
   for (const k of FDA_LOCKED) { const el = f[k]; if (!el) continue; el.readOnly = false; el.value = k === "country" ? el.value : ""; el.classList.remove("fda-locked"); el.removeAttribute("aria-readonly"); el.closest("label")?.classList.remove("fda-lock"); }
-  delete form.dataset.fda; $("#sn-fda", form)?.classList.add("hidden");
+  delete form.dataset.fda; $("#sn-fda", form)?.classList.add("hidden"); if (f.facility_name) f.facility_name.value = "";
   f.name.focus();
 }
 
