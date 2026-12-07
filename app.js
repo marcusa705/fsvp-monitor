@@ -2023,7 +2023,7 @@ function healthCard(rows) {
 
 // Quiet refresh: every 2 hours (and when the tab comes back after a while) re-check sign-in, re-load the
 // current screen's data unless someone is typing, and offer a reload when a newer app version is published.
-const APP_VERSION = "2026.12.07-1";
+const APP_VERSION = "2026.12.07-2";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
@@ -2501,7 +2501,8 @@ function openAddSupplier(prefill = {}) {
     const [byName, byFei] = await Promise.all([taFda(row.name.replace(/\(.*?\)/g, " ") + " ", country || null), fei ? taFda(fei, null) : Promise.resolve({ firms: [] })]);
     const seen = new Set();
     const firms = [...(byFei.firms ?? []), ...(byName.firms ?? [])].filter((x) => x.fei && !seen.has(String(x.fei)) && seen.add(String(x.fei)));
-    const strong = (x) => (fei && String(x.fei) === fei) || facSameFirm(row, x);
+    // Pre-tick with the looser rule: the user reviews every tick before saving (Marcus, Dec 7).
+    const strong = (x) => (fei && String(x.fei) === fei) || facSameFirm(row, x) || facLikelySameFirm(row, x);
     firms.sort((a, b) => strong(b) - strong(a) || (b.inspections + b.recalls) - (a.inspections + a.recalls));
     const failed = byName.error || byFei.error;
     step2.innerHTML = `<p class="muted small">FDA facilities that match <strong>${esc(row.name)}</strong>${country ? ` in ${esc(COUNTRY_NAME[country] ?? country)}` : ""}. The ones that are clearly the same company are already ticked. Tick every facility you want to monitor.</p>
@@ -2553,6 +2554,16 @@ function openAddSupplier(prefill = {}) {
 // every supplier word in the FDA name, at most one extra word.
 const FAC_NOISE = /^(LTD|LTDA|INC|LLC|SA|SAC|SARL|SRL|SPA|AG|GMBH|BV|NV|CV|PLC|PTE|PVT|PRIVATE|PUBLIC|CO|CORP|CORPORATION|COMPANY|LIMITED|LDA|GROUP|THE|AND|DE|DA|DO|DOS|DAS|DEL|LA|LAS|LOS|EL|LE|ET|E|Y|OF|FILHOS|KONINKLIJKE|COMERCIO|PRODUTOS|ALIMENTARES|INDUSTRIA|INDUSTRIAL)$/;
 const facSig = (n) => String(n ?? "").replace(/\(.*?\)/g, " ").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z0-9 ]/g, " ").split(/\s+/).filter((w) => w.length > 1 && !FAC_NOISE.test(w));
+// Looser rule, only for pre-ticking facilities when a supplier is added (the user confirms before saving; the automatic
+// FDA sync keeps the strict rule). Same country and same first distinctive word, plus either every supplier word in the
+// FDA name (any number of extra words, e.g. "Unit II", "Plant 2") or the first two distinctive words in common.
+function facLikelySameFirm(s, x) {
+  const cc = taCountryCode(x.country);
+  if (!x.fei || !s.country || cc !== s.country) return false;
+  const a = facSig(s.name), b = facSig(x.name);
+  if (!a.length || !b.length || a[0] !== b[0]) return false;
+  return a.every((w) => b.includes(w)) || (a.length > 1 && b.length > 1 && a[1] === b[1]);
+}
 function facSameFirm(s, x) {
   if (x.fei && s.fei_number && String(x.fei) === String(s.fei_number)) return true;
   const cc = taCountryCode(x.country);
@@ -3747,7 +3758,7 @@ function wireImporterCard() {
   });
   if (on && $("#rail-toggle")) $("#rail-toggle").textContent = "⟩";
   // In the icon rail, the FSVP Monitoring icon goes straight to the table.
-  $('.mgroup[data-group="fsvp"] > summary')?.addEventListener("click", (e) => { if (document.body.classList.contains("rail")) { e.preventDefault(); go("#/fsvp"); } });
+  $('.mgroup[data-group="fsvp"] > summary')?.addEventListener("click", (e) => { if (document.body.classList.contains("rail")) { e.preventDefault(); go("#/suppliers"); } });
 })();
 
 // Importer of record (legal name + DUNS) for the company being viewed.
@@ -4096,7 +4107,6 @@ const HOME_CARDS = () => [
     ["#/fsvp/compare", "Compare suppliers", "Side-by-side for one product, backup sourcing"],
   ]],
   ["FSVP Records", [
-    ["#/fsvp", "FSVP records", "Every supplier + product, red / green light, risk score"],
     ["#/monitoring", "Verification activities", "Audits, sampling and testing, record reviews"],
     ["#/calendar", "Verification calendar", "Audits, COAs and reviews coming due"],
     ["#/command", "Action queue", "Everything due, ranked by urgency"],
