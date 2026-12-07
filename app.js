@@ -2023,7 +2023,7 @@ function healthCard(rows) {
 
 // Quiet refresh: every 2 hours (and when the tab comes back after a while) re-check sign-in, re-load the
 // current screen's data unless someone is typing, and offer a reload when a newer app version is published.
-const APP_VERSION = "2026.12.07-2";
+const APP_VERSION = "2026.12.07-3";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
@@ -2445,9 +2445,6 @@ function openAddSupplier(prefill = {}) {
       <label>Country (2-letter code)<input name="country" required maxlength="2" placeholder="e.g. PT" style="text-transform:uppercase"></label>
       <label>FDA FEI (if known)<input name="fei_number" inputmode="numeric"></label>
       <label class="wide">Address<textarea name="address" rows="3" placeholder="Street&#10;City, region, postal code&#10;Country"></textarea></label>
-      <label>DUNS (if known)<input name="duns"></label>
-      <label>Contact name<input name="contact_name"></label>
-      <label class="wide">Contact email<input type="email" name="contact_email"></label>
       <div class="wide sn-actions"><button type="button" class="sn-cancel">Cancel</button><button class="primary" type="submit">Search supplier</button></div>
     </form>
     <div id="sn-step2" class="hidden"></div></div>`;
