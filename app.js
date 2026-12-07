@@ -2023,7 +2023,7 @@ function healthCard(rows) {
 
 // Quiet refresh: every 2 hours (and when the tab comes back after a while) re-check sign-in, re-load the
 // current screen's data unless someone is typing, and offer a reload when a newer app version is published.
-const APP_VERSION = "2026.12.07-4";
+const APP_VERSION = "2026.12.07-5";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
@@ -2442,7 +2442,7 @@ function openAddSupplier(prefill = {}) {
       <label class="wide">Supplier name<input name="name" required placeholder="Start typing to search the app and FDA records"></label>
       <div class="wide sn-fda hidden" id="sn-fda" role="status"></div>
       <label class="wide">Facility name <span class="muted small">(the plant or site; filled in from FDA when you pick a record, or type it)</span><input name="facility_name" maxlength="200" placeholder="e.g. Main plant, Lima" autocomplete="off"></label>
-      <label>Country (2-letter code)<input name="country" required maxlength="2" placeholder="e.g. PT" style="text-transform:uppercase"></label>
+      <label>Country <span class="muted small">(2-letter code, optional)</span><input name="country" maxlength="2" placeholder="e.g. PT" style="text-transform:uppercase"></label>
       <label>FDA FEI (if known)<input name="fei_number" inputmode="numeric"></label>
       <label class="wide">Address<textarea name="address" rows="3" placeholder="Street&#10;City, region, postal code&#10;Country"></textarea></label>
       <div class="wide sn-actions"><button type="button" class="sn-cancel">Cancel</button><button class="primary" type="submit">Search supplier</button></div>
@@ -2488,7 +2488,7 @@ function openAddSupplier(prefill = {}) {
     const country = String(d.country ?? "").trim().toUpperCase();
     const fei = String(d.fei_number ?? "").replace(/\D/g, "");
     const facName = String(d.facility_name ?? "").trim().slice(0, 200); // saved as a facility, not on the supplier
-    const row = { company_id, name: d.name.trim(), country, address: d.address || null, supplier_type: "unknown" /* removed from the form (Marcus, Dec 1) */,
+    const row = { company_id, name: d.name.trim(), country: country || null, address: d.address || null, supplier_type: "unknown" /* removed from the form (Marcus, Dec 1) */,
       fei_number: fei ? Number(fei) : null, duns: d.duns || null, contact_name: d.contact_name || null,
       contact_email: d.contact_email || null, products: null /* removed (Marcus, Dec 1) */, fsvp_status: "pending", source: "manual", notes: form.dataset.fda ? `Added by hand (not in NetSuite). Name, FEI and address taken from FDA records (${form.dataset.fda}).` : "Added by hand (not in NetSuite)" };
     form.classList.add("hidden"); step2.classList.remove("hidden");
@@ -2502,7 +2502,10 @@ function openAddSupplier(prefill = {}) {
     // The address helps too (Dec 7): a facility in the same city as the address entered is listed first and marked
     // "Same city"; it is ticked when it also shares a word of the supplier's name (a different firm in that city isn't).
     const sameCity = (x) => facSameCity(row.address, x);
-    const strong = (x) => (fei && String(x.fei) === fei) || facSameFirm(row, x) || facLikelySameFirm(row, x) || (sameCity(x) && facSharesWord(row, x));
+    // No country typed (Dec 7): each FDA facility is compared as if the supplier were in that facility's country,
+    // so the name rules still decide; the country is then taken from the facilities the user keeps.
+    const asIn = (x) => (row.country ? row : { ...row, country: taCountryCode(x.country) || null });
+    const strong = (x) => (fei && String(x.fei) === fei) || facSameFirm(asIn(x), x) || facLikelySameFirm(asIn(x), x) || (sameCity(x) && facSharesWord(row, x));
     firms.sort((a, b) => strong(b) - strong(a) || sameCity(b) - sameCity(a) || (b.inspections + b.recalls) - (a.inspections + a.recalls));
     const failed = byName.error || byFei.error;
     step2.innerHTML = `<p class="muted small">FDA facilities that match <strong>${esc(row.name)}</strong>${country ? ` in ${esc(COUNTRY_NAME[country] ?? country)}` : ""}. The ones that are clearly the same company are already ticked${row.address ? ", and facilities in the same city as the address you entered are marked" : ""}. Tick every facility you want to monitor.</p>
@@ -2524,6 +2527,7 @@ function openAddSupplier(prefill = {}) {
       const chosen = boxes.filter((b) => b.checked).map((b) => firms[+b.value]);
       // Clear matches left unticked are stored as archived, so the automatic FDA sync never adds them back.
       const declined = firms.filter((x, i) => strong(x) && !boxes[i].checked);
+      if (!row.country) { const cs = [...new Set(chosen.map((x) => taCountryCode(x.country)).filter(Boolean))]; if (cs.length === 1) row.country = cs[0]; }
       let s;
       try { [s] = await q(sb.from("suppliers").insert(row).select()); } catch (err) { save.disabled = false; toast(`Couldn't add the supplier: ${err.message}`, 6000); return; }
       const facRow = (x, archived) => ({ supplier_id: s.id, name: x.name, city: x.city ?? null, country: taCountryCode(x.country) || country || null, address: x.full_address ?? x.address ?? null,
