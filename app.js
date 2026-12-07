@@ -844,7 +844,7 @@ async function itemsList() {
     const has = D.itemHAs(i.id);
     return { i, links, ha: !has.length ? "missing" : has.some((h) => h.reviewed_at) ? "reviewed" : "unreviewed" };
   });
-  view.innerHTML = `${head("Products", "Finished SKUs, ingredients and packaging, and the suppliers each one comes from.", canEdit() ? linkBtn("#/admin/import", "Bulk import") + linkBtn("#/items?new=1", "+ New item", "primary") : "")}
+  view.innerHTML = `${head("Products", "Finished SKUs, ingredients and packaging, and the suppliers each one comes from.", canEdit() ? linkBtn("#/items?new=1", "+ New item", "primary") : "")}
     ${qs().get("new") && canEdit() ? (coForNew() ? `<div class="card"><h2>New item${multiCo() ? ` for ${esc(coName(coForNew()))}` : ""}</h2><form id="item-new" class="form-grid">${itemFields()}<div class="wide"><button class="primary" type="submit">Create item</button></div></form></div>` : pickCompanyFirst("A new item")) : ""}
     <div class="toolbar"><input id="i-search" type="search" placeholder="Search code, name, HS code or allergen…" aria-label="Search items">
       <select id="i-filter" aria-label="Show">${opts([["", "All items"], ["unreviewed", "Hazard analysis missing or unreviewed"], ["finished_sku", "Finished SKUs"], ["ingredient", "Ingredients"], ["packaging", "Packaging"], ["unmapped", "Not linked to a supplier"]], f)}</select><span id="i-count" class="muted"></span></div>
@@ -2023,7 +2023,7 @@ function healthCard(rows) {
 
 // Quiet refresh: every 2 hours (and when the tab comes back after a while) re-check sign-in, re-load the
 // current screen's data unless someone is typing, and offer a reload when a newer app version is published.
-const APP_VERSION = "2026.12.04-6";
+const APP_VERSION = "2026.12.07-1";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
@@ -4117,9 +4117,6 @@ const HOME_CARDS = () => [
     ["#/admin/users", "Users & access", "Invite people, roles, companies", "admin"],
     ["#/admin/email", "Email notifications", "Alert and summary recipients, test email", "admin"],
     ["#/admin/companies", "Companies", "Subsidiaries and importer details", "admin"],
-    ["#/admin/setup", "Program setup", "Company-level FSVP checklist", "admin"],
-    ["#/admin/audit", "Audit trail", "Every change, who and when", "admin"],
-    ["#/admin/import", "Bulk import", "Load items from Excel / CSV", "admin"],
     ["#/admin/system", "System", "Jobs, connections and health checks", "admin"],
   ]],
 ];
