@@ -2023,7 +2023,7 @@ function healthCard(rows) {
 
 // Quiet refresh: every 2 hours (and when the tab comes back after a while) re-check sign-in, re-load the
 // current screen's data unless someone is typing, and offer a reload when a newer app version is published.
-const APP_VERSION = "2026.12.07-3";
+const APP_VERSION = "2026.12.07-4";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
@@ -2499,14 +2499,17 @@ function openAddSupplier(prefill = {}) {
     const seen = new Set();
     const firms = [...(byFei.firms ?? []), ...(byName.firms ?? [])].filter((x) => x.fei && !seen.has(String(x.fei)) && seen.add(String(x.fei)));
     // Pre-tick with the looser rule: the user reviews every tick before saving (Marcus, Dec 7).
-    const strong = (x) => (fei && String(x.fei) === fei) || facSameFirm(row, x) || facLikelySameFirm(row, x);
-    firms.sort((a, b) => strong(b) - strong(a) || (b.inspections + b.recalls) - (a.inspections + a.recalls));
+    // The address helps too (Dec 7): a facility in the same city as the address entered is listed first and marked
+    // "Same city"; it is ticked when it also shares a word of the supplier's name (a different firm in that city isn't).
+    const sameCity = (x) => facSameCity(row.address, x);
+    const strong = (x) => (fei && String(x.fei) === fei) || facSameFirm(row, x) || facLikelySameFirm(row, x) || (sameCity(x) && facSharesWord(row, x));
+    firms.sort((a, b) => strong(b) - strong(a) || sameCity(b) - sameCity(a) || (b.inspections + b.recalls) - (a.inspections + a.recalls));
     const failed = byName.error || byFei.error;
-    step2.innerHTML = `<p class="muted small">FDA facilities that match <strong>${esc(row.name)}</strong>${country ? ` in ${esc(COUNTRY_NAME[country] ?? country)}` : ""}. The ones that are clearly the same company are already ticked. Tick every facility you want to monitor.</p>
+    step2.innerHTML = `<p class="muted small">FDA facilities that match <strong>${esc(row.name)}</strong>${country ? ` in ${esc(COUNTRY_NAME[country] ?? country)}` : ""}. The ones that are clearly the same company are already ticked${row.address ? ", and facilities in the same city as the address you entered are marked" : ""}. Tick every facility you want to monitor.</p>
       ${failed ? `<div class="ta-note ta-warn">FDA records ${failed === "timeout" ? "took too long" : "aren't available right now"}. You can still save the supplier and add facilities later.</div>` : ""}
       ${firms.length ? `<div class="sn-facs" role="group" aria-label="Suggested facilities">${firms.map((x, i) => `<label class="sn-fac ${strong(x) ? "is-strong" : ""}"><input type="checkbox" name="fac" value="${i}" ${strong(x) ? "checked" : ""}>
           <span class="ta-main"><strong>${esc(x.name)}</strong><span class="ta-meta">${esc([x.city, x.country, `FEI ${x.fei}`].filter(Boolean).join(" · "))}</span></span>
-          <span class="ta-badges">${strong(x) ? `<span class="rp-pill rp-ok">Best match</span>` : ""}${taFdaBadges(x)}</span></label>`).join("")}</div>
+          <span class="ta-badges">${strong(x) ? `<span class="rp-pill rp-ok">Best match</span>` : ""}${sameCity(x) ? `<span class="rp-pill rp-ok" title="This facility is in the city of the address you entered">Same city</span>` : ""}${taFdaBadges(x)}</span></label>`).join("")}</div>
         <div class="sn-fac-tools"><button type="button" class="link" data-all>Select all</button> · <button type="button" class="link" data-none>Clear</button> <span class="muted small" id="sn-count"></span></div>`
       : failed ? "" : `<div class="ta-note">FDA has no inspected facility that matches this name. You can still monitor the supplier: the daily FDA check watches its recalls, and facilities can be added later.${facName ? ` <strong>${esc(facName)}</strong> will be saved as its facility.` : ""}</div>`}
       <div class="sn-actions"><button type="button" data-back>Back</button><button type="button" class="primary" data-save></button></div>`;
@@ -2561,6 +2564,15 @@ function facLikelySameFirm(s, x) {
   if (!a.length || !b.length || a[0] !== b[0]) return false;
   return a.every((w) => b.includes(w)) || (a.length > 1 && b.length > 1 && a[1] === b[1]);
 }
+// Address help (Dec 7): is the FDA facility's city written in the address the user entered? Accents, case and
+// punctuation are ignored, and the whole city name has to appear as words ("Lima" doesn't match "Limache").
+const facNorm = (v) => " " + String(v ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z0-9]+/g, " ").trim() + " ";
+function facSameCity(address, x) {
+  const city = facNorm(x.city).trim();
+  if (!address || !city || city.length < 3) return false;
+  return facNorm(address).includes(" " + city + " ");
+}
+const facSharesWord = (s, x) => { const b = facSig(x.name); return facSig(s.name).some((w) => w.length > 2 && b.includes(w)); };
 function facSameFirm(s, x) {
   if (x.fei && s.fei_number && String(x.fei) === String(s.fei_number)) return true;
   const cc = taCountryCode(x.country);
