@@ -1,0 +1,12 @@
+node_modules/
+.next/
+next-env.d.ts
+*.tsbuildinfo
+.env
+.env.local
+.env.*.local
+# Real-data exports from Vettly 1 must never be committed
+vettly1-export*.json
+supabase/.temp/
+supabase/.branches/
+coverage/

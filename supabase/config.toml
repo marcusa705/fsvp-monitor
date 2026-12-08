@@ -1,0 +1,43 @@
+# Supabase CLI config for local development (`supabase start`, `supabase db reset`).
+project_id = "vettly-2"
+
+[api]
+port = 54321
+schemas = ["public"]
+extra_search_path = ["public", "extensions"]
+
+[db]
+port = 54322
+major_version = 17
+
+[db.seed]
+enabled = true
+sql_paths = ["./seed.sql"]
+
+[studio]
+port = 54323
+
+[storage]
+file_size_limit = "25MiB"
+
+[auth]
+site_url = "http://localhost:3000"
+additional_redirect_urls = ["http://localhost:3000"]
+jwt_expiry = 3600
+enable_signup = false   # accounts are created by Admin invites only
+
+[auth.email]
+enable_signup = false
+enable_confirmations = false
+
+[functions.fsvp-monitor]
+verify_jwt = false      # authenticates itself: cron secret or Admin JWT
+import_map = "./functions/fsvp-monitor/deno.json"
+
+[functions.document-expiry-escalation]
+verify_jwt = false
+import_map = "./functions/document-expiry-escalation/deno.json"
+
+[functions.netsuite-sync]
+verify_jwt = false
+import_map = "./functions/netsuite-sync/deno.json"
