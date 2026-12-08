@@ -38,7 +38,12 @@ export default async function SupplierPage({ params }: { params: Promise<{ id: s
   if (!s.data) notFound();
   // Self-heal: compute the explainable breakdown if missing or older than a day.
   const stale = !s.data.risk_breakdown_json || olderThan(s.data.risk_computed_at, 24);
-  if (stale && (await recomputeRisk(user.organization_id, id)).ok) s = await db.from("suppliers").select("*").eq("id", id).maybeSingle();
+  let computed: RiskBreakdown & { status_reasons?: string[] } | null = null;
+  if (stale) {
+    const rr = await recomputeRisk(user.organization_id, id);
+    if (rr.ok && "persisted" in rr.value) computed = { ...rr.value.breakdown, status_reasons: rr.value.reasons };
+    else if (rr.ok) s = await db.from("suppliers").select("*").eq("id", id).maybeSingle();
+  }
   const sup = s.data!;
 
   const [fac, prods, plans, docs, events, alerts, ships, verifs, evals, capas, holds, changes, specsCoa] = await Promise.all([
@@ -57,7 +62,7 @@ export default async function SupplierPage({ params }: { params: Promise<{ id: s
     db.from("coa_results").select("id,product_id,lot_number,test_date,status,lab_name").eq("supplier_id", id).order("test_date", { ascending: false }),
   ]);
   const loadError = [fac, prods, plans, docs, events, alerts, ships, verifs, evals, capas, holds, changes, specsCoa].find((r) => r.error)?.error;
-  const breakdown = sup.risk_breakdown_json as (RiskBreakdown & { status_reasons?: string[] }) | null;
+  const breakdown = computed ?? (sup.risk_breakdown_json as (RiskBreakdown & { status_reasons?: string[] }) | null);
   const feiCount = new Set([sup.fei_number, ...(fac.data ?? []).filter((f) => !f.archived_at).map((f) => f.fei_number), ...(prods.data ?? []).map((p) => p.manufacturer_fei)].filter(Boolean)).size;
   const card = computeFdaScorecard({ events: (events.data ?? []) as FdaEvent[], feiCount, importAlertCheckedAt: sup.import_alert_checked_at, today: today() });
   const openAlerts = (alerts.data ?? []).filter((a) => a.status !== "resolved").map((a) => ({ severity: a.severity, needsReview: a.match_basis === "firm_name" }));

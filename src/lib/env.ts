@@ -10,6 +10,8 @@ export const publicEnv = {
   appName: process.env.NEXT_PUBLIC_APP_NAME ?? "Vettly",
 };
 
+export const hasServiceRole = () => !!process.env.SUPABASE_SERVICE_ROLE_KEY;
+
 export const serverEnv = {
   serviceRoleKey: () => required("SUPABASE_SERVICE_ROLE_KEY", process.env.SUPABASE_SERVICE_ROLE_KEY),
   appUrl: () => process.env.APP_URL ?? "http://localhost:3000",

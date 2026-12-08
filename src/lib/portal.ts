@@ -8,6 +8,7 @@ const INVALID = "This link isn't valid. Please ask the person who sent it for a 
 /** Read-only view of a magic link (does NOT consume a use). Service role, scoped by token hash. */
 export async function loadPortal(token: string): Promise<Result<{ company: string; supplier: string; doc_types: string[]; message: string | null; expires_at: string; uploads_left: number }>> {
   if (!isWellFormedToken(token)) return err("NOT_FOUND", INVALID);
+  if (!process.env.SUPABASE_SERVICE_ROLE_KEY) return err("NOT_CONFIGURED", "Supplier uploads are not enabled on this test site yet (server key missing).");
   const db = createServiceClient();
   const r = await db.from("supplier_upload_tokens").select("organization_id,supplier_id,requested_doc_types,message,expires_at,max_uses,use_count,revoked_at,organizations(name),suppliers(name)").eq("token_hash", await sha256Hex(token)).maybeSingle();
   if (r.error) return err("INTERNAL", "Something went wrong. Please try again later.");

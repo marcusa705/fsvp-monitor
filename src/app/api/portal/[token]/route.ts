@@ -27,6 +27,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ token: 
   const lang = String(form!.get("language") ?? "English").slice(0, 40);
   const exp = String(form!.get("expires_on") ?? "");
 
+  if (!process.env.SUPABASE_SERVICE_ROLE_KEY) return out({ code: "NOT_CONFIGURED", message: "Supplier uploads are not enabled on this test site yet." });
   const db = createServiceClient();
   const red = await db.rpc("redeem_upload_token", { p_token_hash: await sha256Hex(token) });
   if (red.error || !red.data) return out({ code: "FORBIDDEN", message: "This link has expired, was cancelled or has reached its upload limit." });

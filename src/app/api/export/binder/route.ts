@@ -25,7 +25,7 @@ export const GET = route("export_binder", async (req, { user, db }) => {
   if (!out.ok) fail(out.error.code, out.error.message);
   if (!out.ok) return null;
   // Exports are themselves evidence: record who exported what (service role; audit trail is not client-writable).
-  await createServiceClient().from("notifications").insert({ organization_id: user.organization_id, user_id: user.id, title: "Inspection binder exported", body: `${out.value.filename} · ${out.value.manifest.length} files${out.value.warnings.length ? ` · ${out.value.warnings.length} gap(s)` : ""}`, severity: "low" });
+  if (process.env.SUPABASE_SERVICE_ROLE_KEY) await createServiceClient().from("notifications").insert({ organization_id: user.organization_id, user_id: user.id, title: "Inspection binder exported", body: `${out.value.filename} · ${out.value.manifest.length} files${out.value.warnings.length ? ` · ${out.value.warnings.length} gap(s)` : ""}`, severity: "low" });
   return new NextResponse(Buffer.from(out.value.bytes), {
     headers: {
       "Content-Type": out.value.contentType,
