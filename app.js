@@ -2031,7 +2031,7 @@ function healthCard(rows) {
 
 // Quiet refresh: every 2 hours (and when the tab comes back after a while) re-check sign-in, re-load the
 // current screen's data unless someone is typing, and offer a reload when a newer app version is published.
-const APP_VERSION = "2026.12.08-3";
+const APP_VERSION = "2026.12.08-4";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
@@ -4174,7 +4174,9 @@ const canSee = (need) => !need || (need === "admin" ? myRole === "admin" : canEd
 async function homePage() {
   const D = await loadFsvp();
   const red = D.pairs.filter((l) => extraBlockers(D, l).length || (D.item[l.item_id] && readiness(D, l.supplier_id, l.item_id, addDays(14)).light === "red")).length;
-  const openA = D.alerts.filter((a) => a.status === "open").length;
+  // Open alerts for active suppliers only (archived/hidden duplicates don't count), Dec 8.
+  const openAlerts = D.alerts.filter((a) => a.status === "open" && (!a.supplier_id || (D.sup[a.supplier_id] && !D.sup[a.supplier_id].archived_at && !D.sup[a.supplier_id].hidden_at)));
+  const openA = openAlerts.length;
   // Only what the left panel doesn't already have (Summary, Home, Reports, Suppliers, Admin live there).
   const inPanel = (h) => ["#/fsvp", "#/home", "#/reporting", "#/suppliers", "#/audit", "#/vault/export"].includes(h) || h.startsWith("#/admin/"); // mock audit + inspection export hidden (Marcus, Dec 1)
   const ICON = { "#/items": "📦", "#/fsvp/compare": "⚖️", "#/monitoring": "🔎", "#/onboard": "➕", "#/calendar": "📅", "#/capas": "🛠", "#/command": "✅", "#/vault": "📄", "#/program": "📘", "#/team": "👤", "#/audit": "🧪", "#/vault/export": "📤", "#/voided": "🗄" };
@@ -4183,11 +4185,52 @@ async function homePage() {
   view.innerHTML = `<div class="home-hello"><div class="avatar big">${esc((me?.email ?? "?")[0].toUpperCase())}</div><h1>Hi ${esc((me?.email ?? "").split("@")[0])}</h1></div>
     <div class="home-stats">
       <div class="tcard ${red ? "t-bad" : ""}"><span class="tn">${red}</span><span class="tl">Blocked</span></div>
-      <div class="tcard ${openA ? "t-warn" : ""}"><span class="tn">${openA}</span><span class="tl">FDA alerts</span></div>
+      <button type="button" class="tcard ${openA ? "t-warn" : ""}" id="fda-alerts-tile" title="See the list of open FDA alerts"><span class="tn">${openA}</span><span class="tl">FDA alerts ›</span></button>
     </div>
     <section class="card fda-health" id="fda-health" aria-live="polite">${fdaHealthHtml({ state: "checking" })}</section>
     <div class="home-tiles hidden">${tiles.map(([h, t]) => `<a class="home-tile" href="${h}"><span class="ht-ic">${ICON[h] ?? "•"}</span><span>${esc(t)}</span></a>`).join("")}</div>`;
   startFdaHealth(D);
+  $("#fda-alerts-tile")?.addEventListener("click", () => openFdaAlerts(D, openAlerts));
+}
+
+// ---------- FDA alerts pop-up (Dashboard, Dec 8) ----------
+// Clicking the "FDA alerts" number opens a window listing every open alert, grouped by supplier (most critical first),
+// with the FDA record behind each one. Close with ✕, Esc or a click outside; click the number again to reopen.
+function openFdaAlerts(D, alerts) {
+  document.querySelector(".fa-modal")?.remove();
+  const SEV = { critical: 0, warning: 1, info: 2 };
+  const ev = Object.fromEntries(D.events.map((e) => [e.id, e]));
+  const groups = new Map();
+  for (const a of alerts) { const k = a.supplier_id ?? "none"; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(a); }
+  const list = [...groups.entries()].map(([sid, as]) => ({ sid, name: D.sup[sid]?.name ?? "No supplier", country: D.sup[sid]?.country ?? "",
+    as: as.sort((x, y) => (SEV[x.severity] ?? 3) - (SEV[y.severity] ?? 3) || String(y.created_at).localeCompare(String(x.created_at))),
+    crit: as.filter((a) => a.severity === "critical").length }))
+    .sort((x, y) => y.crit - x.crit || y.as.length - x.as.length || x.name.localeCompare(y.name));
+  const nCrit = alerts.filter((a) => a.severity === "critical").length;
+  const sevBadge = (s) => badge(s === "critical" ? "critical" : s === "warning" ? "warning" : "muted", s === "critical" ? "Critical" : s === "warning" ? "Warning" : "Info");
+  const row = (a) => { const e = a.event_id ? ev[a.event_id] : null; return `<li class="fa-item" data-sev="${esc(a.severity ?? "")}">
+      <div class="fa-line">${sevBadge(a.severity)} <strong>${esc(a.title ?? "FDA alert")}</strong></div>
+      ${e ? `<div class="fa-ev">${esc(EV_LABEL[e.source] ?? e.source)}${e.event_date ? ` · ${fmtDate(e.event_date)}` : ""}${e.summary ? ` · ${esc(String(e.summary).slice(0, 180))}` : ""}</div>` : ""}
+      <div class="fa-meta">Alert opened ${fmtDate(a.created_at)}${e?.needs_match_review ? " · <strong>matched by name, confirm it's this supplier</strong>" : ""}${e?.url ? ` · <a href="${esc(e.url)}" target="_blank" rel="noopener">View at FDA ↗</a>` : ""}${a.supplier_id && e ? ` · <a href="#/suppliers/${esc(a.supplier_id)}/overview?event=${esc(e.id)}" data-close>Open record</a>` : ""}</div></li>`; };
+  const m = document.createElement("div");
+  m.className = "modal fa-modal";
+  m.innerHTML = `<div class="card modal-card fa-card" role="dialog" aria-modal="true" aria-labelledby="fa-title">
+    <div class="sn-top"><h2 id="fa-title">Open FDA alerts <span class="muted small">(${alerts.length}${nCrit ? `, ${nCrit} critical` : ""})</span></h2><button type="button" class="sn-x fa-x" aria-label="Close">✕</button></div>
+    ${alerts.length ? `<div class="fa-filter" role="group" aria-label="Show"><button type="button" class="fa-f on" data-f="all">All (${alerts.length})</button><button type="button" class="fa-f" data-f="critical">Critical only (${nCrit})</button></div>
+    <div class="fa-body">${list.map((g) => `<section class="fa-sup"><div class="fa-sup-head"><a href="#/suppliers/${esc(g.sid)}/overview" data-close><strong>${esc(g.name)}</strong></a> <span class="muted small">${esc([g.country, plural(g.as.length, "alert"), g.crit ? `${g.crit} critical` : ""].filter(Boolean).join(" · "))}</span></div><ul class="fa-list">${g.as.map(row).join("")}</ul></section>`).join("")}</div>`
+    : `<p class="muted">No open FDA alerts. 🎉</p>`}</div>`;
+  document.body.appendChild(m);
+  const close = () => { m.remove(); document.removeEventListener("keydown", onKey); $("#fda-alerts-tile")?.focus(); };
+  const onKey = (e) => { if (e.key === "Escape") close(); };
+  document.addEventListener("keydown", onKey);
+  m.addEventListener("click", (e) => { if (e.target === m || e.target.closest(".fa-x") || e.target.closest("[data-close]")) close(); });
+  m.querySelectorAll(".fa-f").forEach((b) => b.addEventListener("click", () => {
+    m.querySelectorAll(".fa-f").forEach((x) => x.classList.toggle("on", x === b));
+    const only = b.dataset.f === "critical";
+    m.querySelectorAll(".fa-item").forEach((li) => li.classList.toggle("hidden", only && li.dataset.sev !== "critical"));
+    m.querySelectorAll(".fa-sup").forEach((sec) => sec.classList.toggle("hidden", !sec.querySelector(".fa-item:not(.hidden)")));
+  }));
+  m.querySelector(".fa-x")?.focus();
 }
 
 // ---------- FDA data health (Dashboard, Dec 2) ----------
