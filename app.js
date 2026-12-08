@@ -501,6 +501,7 @@ async function supplierWorkspace(id, tab) {
       body.innerHTML = `
       ${fdaScorecard(D, s)}
       ${feiSuggestions(s)}
+      ${ffrCard(s)}
       <div class="card hidden" id="sup-details-card"><h2>Supplier details</h2>
         <form id="sup-form" class="form-grid">
           <label>FSVP status<select name="fsvp_status">${opts(STATUSES.map((x) => [x, `${STATUS_LABEL[x]} — ${STATUS_HELP[x]}`]), s.fsvp_status)}</select><span class="hint">Sent to NetSuite nightly so purchasing sees it.</span></label>
@@ -541,6 +542,13 @@ async function supplierWorkspace(id, tab) {
         done(ok ? "Confirmed as this supplier." : "Marked as a different company and hidden.");
       }));
       wireScorecard(D, s, done);
+      $("#ffr-ov-form")?.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const d = formData(e.target), num = String(d.ffr_number ?? "").replace(/\D/g, "");
+        if (num && num.length !== 11) return toast("An FDA food registration number has 11 digits.", 6000);
+        await q(sb.from("suppliers").update({ ffr_number: num || null, ffr_status: d.ffr_status || (num ? "registered" : null), ffr_renewed_on: d.ffr_renewed_on || null }).eq("id", id));
+        done("Registration saved.");
+      });
       if (P.get("event")) $("#ev-" + P.get("event"))?.scrollIntoView({ block: "center" });
       else if (fk) $("#fda")?.scrollIntoView({ block: "start" });
     },
@@ -2023,7 +2031,7 @@ function healthCard(rows) {
 
 // Quiet refresh: every 2 hours (and when the tab comes back after a while) re-check sign-in, re-load the
 // current screen's data unless someone is typing, and offer a reload when a newer app version is published.
-const APP_VERSION = "2026.12.07-5";
+const APP_VERSION = "2026.12.08-1";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
@@ -2444,6 +2452,7 @@ function openAddSupplier(prefill = {}) {
       <label class="wide">Facility name <span class="muted small">(the plant or site; filled in from FDA when you pick a record, or type it)</span><input name="facility_name" maxlength="200" placeholder="e.g. Main plant, Lima" autocomplete="off"></label>
       <label>Country <span class="muted small">(2-letter code, optional)</span><input name="country" maxlength="2" placeholder="e.g. PT" style="text-transform:uppercase"></label>
       <label>FDA FEI (if known)<input name="fei_number" inputmode="numeric"></label>
+      <label>FDA food registration # <span class="muted small">(optional, 11 digits)</span><input name="ffr_number" inputmode="numeric" maxlength="14" autocomplete="off"></label>
       <label class="wide">Address<textarea name="address" rows="3" placeholder="Street&#10;City, region, postal code&#10;Country"></textarea></label>
       <div class="wide sn-actions"><button type="button" class="sn-cancel">Cancel</button><button class="primary" type="submit">Search supplier</button></div>
     </form>
@@ -2487,8 +2496,13 @@ function openAddSupplier(prefill = {}) {
     if (!String(d.name ?? "").trim()) return form.elements.name.focus();
     const country = String(d.country ?? "").trim().toUpperCase();
     const fei = String(d.fei_number ?? "").replace(/\D/g, "");
+    // FDA food facility registration number (Dec 8): kept on the supplier, never used to search FDA (it isn't public).
+    // An 11-digit number in the FEI box is almost always the registration number, so it is caught here.
+    const ffr = String(d.ffr_number ?? "").replace(/\D/g, "");
+    if (fei.length === 11) return toast("That 11-digit number looks like the FDA food registration number, not the FEI. Put it in the \"FDA food registration #\" box.", 8000);
+    if (ffr && ffr.length !== 11) return toast("An FDA food registration number has 11 digits. Check the number, or leave the box empty.", 7000);
     const facName = String(d.facility_name ?? "").trim().slice(0, 200); // saved as a facility, not on the supplier
-    const row = { company_id, name: d.name.trim(), country: country || null, address: d.address || null, supplier_type: "unknown" /* removed from the form (Marcus, Dec 1) */,
+    const row = { company_id, name: d.name.trim(), country: country || null, address: d.address || null, ffr_number: ffr || null, ffr_status: ffr ? "registered" : null, supplier_type: "unknown" /* removed from the form (Marcus, Dec 1) */,
       fei_number: fei ? Number(fei) : null, duns: d.duns || null, contact_name: d.contact_name || null,
       contact_email: d.contact_email || null, products: null /* removed (Marcus, Dec 1) */, fsvp_status: "pending", source: "manual", notes: form.dataset.fda ? `Added by hand (not in NetSuite). Name, FEI and address taken from FDA records (${form.dataset.fda}).` : "Added by hand (not in NetSuite)" };
     form.classList.add("hidden"); step2.classList.remove("hidden");
@@ -2709,6 +2723,19 @@ const lastSignedEval = (D, l) => D.evals.filter((e) => e.food_id === l.id && e.s
 const openFdaAlerts = (D, l) => D.alerts.filter((a) => a.supplier_id === l.supplier_id && a.kind === "fda" && a.status === "open" && ["warning", "critical"].includes(a.severity));
 
 // FDA registrations are renewed Oct 1 – Dec 31 of every even-numbered year (21 CFR 1.230(b)).
+// FDA food facility registration card on the supplier Overview (Dec 8). The number is confidential at FDA, so it is a
+// record-keeping field and an in-app search key only; it is never sent to FDA searches.
+function ffrCard(s) {
+  const st = ffrState(s), dis = canEdit() ? "" : "disabled";
+  return `<div class="card" id="ffr-card"><div class="card-head"><h2>FDA food facility registration</h2>${badge(st.tone === "ok" ? "ok" : st.tone === "bad" ? "critical" : "warning", st.text)}</div>
+    <form id="ffr-ov-form" class="form-grid compact-form">
+      <label>Registration #<input name="ffr_number" inputmode="numeric" maxlength="14" value="${esc(s.ffr_number ?? "")}" placeholder="11 digits" ${dis}></label>
+      <label>Status<select name="ffr_status" ${dis}>${opts([["", "— choose —"], ...Object.entries(FFR)], s.ffr_status ?? "")}</select></label>
+      <label>Last renewed<input type="date" name="ffr_renewed_on" value="${esc(s.ffr_renewed_on ?? "")}" ${dis}></label>
+      ${canEdit() ? `<div class="wide"><button class="primary" type="submit">Save registration</button></div>` : ""}
+    </form>
+    <p class="help">Registrations are renewed every two years, Oct 1 to Dec 31 of even years. FDA keeps this number confidential, so it can't be used to look a supplier up at FDA, but Vettly's supplier search finds it.</p></div>`;
+}
 function ffrState(s) {
   const now = new Date(today() + "T12:00:00"), y = now.getFullYear();
   const cycle = y % 2 === 0 ? y : y - 1; // the last even year
