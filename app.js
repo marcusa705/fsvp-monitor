@@ -2031,7 +2031,7 @@ function healthCard(rows) {
 
 // Quiet refresh: every 2 hours (and when the tab comes back after a while) re-check sign-in, re-load the
 // current screen's data unless someone is typing, and offer a reload when a newer app version is published.
-const APP_VERSION = "2026.12.08-5";
+const APP_VERSION = "2026.12.08-6";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
@@ -2228,7 +2228,7 @@ const SUP_DOT = { approved: "ok", conditional: "warn", watch: "warn", pending: "
 // Facilities (FEI + FDA registration numbers) for the left panel: FDA link status and registration-number search.
 let MENU_FACS = [];
 // "Monitoring" only when the supplier is tied to FDA records: its own FEI, a facility FEI, or an FDA record that is a
-// confirmed match. Otherwise FDA can only be searched by name, so the panel says "Not linked to FDA" (Marcus, Dec 4).
+// confirmed match. Otherwise FDA can only be searched by name, so the panel says "Partial monitoring" and greys the supplier out (Marcus, Dec 4 / Dec 8).
 const fdaLinked = (s) => !!s.fei_number || MENU_FACS.some((f) => f.supplier_id === s.id && f.fei_number)
   || MENU_EVENTS.some((e) => e.supplier_id === s.id && !e.match_rejected && !e.needs_match_review);
 async function loadSupplierMenu() {
@@ -2259,10 +2259,13 @@ function paintSupplierMenu() {
   SM_PAGE = Math.min(Math.max(0, SM_PAGE), pages - 1);
   const shown = list.slice(SM_PAGE * SM_PER, SM_PAGE * SM_PER + SM_PER);
   const items = (sid) => MENU_LINKS.filter((l) => l.supplier_id === sid && l.active !== false && l.link_status !== "archived").length;
+  // Partial monitoring (Marcus, Dec 8): no FEI on the supplier or its facilities and no confirmed FDA record, so FDA can
+  // only be searched by company name. Shown greyed out with "Partial monitoring" instead of "Not linked to FDA".
+  const partial = (s) => !["watch", "hold"].includes(s.fsvp_status) && !fdaLinked(s);
   box.innerHTML = shown.map((s) => { const sc = supplierScore(s, MENU_EVENTS, MENU_LINKS); const n = items(s.id);
-    return `<div class="sm-row">${canEdit() ? `<span class="sm-arch" aria-hidden="true">${ARCHIVE_ICON}<span>Archive</span></span>` : ""}<a href="#/suppliers/${s.id}" class="sm-sup ${s.id === activeId ? "active" : ""}" data-sid="${s.id}" draggable="false" title="${esc(s.name)}">
+    return `<div class="sm-row">${canEdit() ? `<span class="sm-arch" aria-hidden="true">${ARCHIVE_ICON}<span>Archive</span></span>` : ""}<a href="#/suppliers/${s.id}" class="sm-sup ${s.id === activeId ? "active" : ""} ${partial(s) ? "sm-partial" : ""}" data-sid="${s.id}" draggable="false" title="${esc(s.name)}${partial(s) ? " (partial monitoring: no FDA FEI on file, so only import refusals and recalls are checked, by company name)" : ""}">
       <span class="av-wrap">${avatar(s.name)}<span class="sm-dot sm-${sc.band}" title="FDA score ${sc.score}% (${SCORE_WORD[sc.band]})" aria-label="FDA score ${sc.score}%"></span></span>
-      <span class="sm-text"><span class="sm-name">${esc(s.name)}</span><span class="sm-desc">${esc([s.country, ["watch", "hold"].includes(s.fsvp_status) ? STATUS_LABEL[s.fsvp_status] : fdaLinked(s) ? "Monitoring" : "Not linked to FDA"].filter(Boolean).join(" · "))}</span></span></a></div>`; }).join("")
+      <span class="sm-text"><span class="sm-name">${esc(s.name)}</span><span class="sm-desc">${esc([s.country, ["watch", "hold"].includes(s.fsvp_status) ? STATUS_LABEL[s.fsvp_status] : fdaLinked(s) ? "Monitoring" : "Partial monitoring"].filter(Boolean).join(" · "))}</span></span></a></div>`; }).join("")
     || `<div class="muted small sm-empty">${MENU_SUPS.length ? "No supplier matches" : "No suppliers yet"}</div>`;
   let pager = $("#sm-pager");
   if (!pager) { pager = document.createElement("div"); pager.id = "sm-pager"; pager.className = "sm-pager"; }

@@ -1302,3 +1302,9 @@ button.tcard:hover { border-color: #9CA3AF; box-shadow: 0 1px 4px rgba(0,0,0,.08
 .fa-line { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
 .fa-ev { font-size: 13px; margin-top: 2px; }
 .fa-meta { font-size: 12px; color: var(--muted, #6B7280); margin-top: 2px; }
+
+/* Partial monitoring in the supplier menu (Dec 8): greyed out until an FEI links the supplier to FDA */
+.sup-menu a.sm-sup.sm-partial:not(.active) .sm-name { opacity: .55; font-weight: 500; }
+.sup-menu a.sm-sup.sm-partial:not(.active) .sm-desc { opacity: .75; font-style: italic; }
+.sup-menu a.sm-sup.sm-partial:not(.active) .av-wrap { filter: grayscale(1); opacity: .5; }
+.sup-menu a.sm-sup.sm-partial:not(.active):hover .sm-name, .sup-menu a.sm-sup.sm-partial:not(.active):hover .av-wrap { opacity: .85; }
