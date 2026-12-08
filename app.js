@@ -91,7 +91,7 @@ async function loadAll() {
   ]);
   // Facilities (plants) per supplier, Dec 1. A missing table or a failed load just means "no facilities" here.
   const facilities = await sb.from("supplier_facilities").select("*").order("name").then((r) => (r.error ? [] : r.data ?? []), () => []);
-  MENU_SUPS = suppliers.filter((x) => x.fsvp_status !== "not_required" && !x.archived_at); MENU_ARCH = suppliers.filter((x) => x.fsvp_status !== "not_required" && x.archived_at && !x.hidden_at); MENU_HIDDEN = suppliers.filter((x) => x.hidden_at); MENU_EVENTS = events; MENU_LINKS = links; // keeps the left-menu list and its score dots current
+  MENU_SUPS = suppliers.filter((x) => x.fsvp_status !== "not_required" && !x.archived_at); MENU_ARCH = suppliers.filter((x) => x.fsvp_status !== "not_required" && x.archived_at && !x.hidden_at); MENU_HIDDEN = suppliers.filter((x) => x.hidden_at); MENU_EVENTS = events; MENU_LINKS = links; MENU_FACS = facilities.filter((f) => !f.archived_at); // keeps the left-menu list, its score dots and "linked to FDA" current (facilities too, Dec 8)
   const D = filterToCompany({ suppliers, items, links, hazards, evals, verifs, cas, assur, docs, events, alerts, qis, due });
   // Voided records (entered in error, duplicates…) are kept forever but hidden from working views.
   D.voided = {};
@@ -2031,7 +2031,7 @@ function healthCard(rows) {
 
 // Quiet refresh: every 2 hours (and when the tab comes back after a while) re-check sign-in, re-load the
 // current screen's data unless someone is typing, and offer a reload when a newer app version is published.
-const APP_VERSION = "2026.12.08-1";
+const APP_VERSION = "2026.12.08-2";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
