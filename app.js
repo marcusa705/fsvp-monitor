@@ -2031,7 +2031,7 @@ function healthCard(rows) {
 
 // Quiet refresh: every 2 hours (and when the tab comes back after a while) re-check sign-in, re-load the
 // current screen's data unless someone is typing, and offer a reload when a newer app version is published.
-const APP_VERSION = "2026.12.08-4";
+const APP_VERSION = "2026.12.08-5";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
@@ -4190,13 +4190,13 @@ async function homePage() {
     <section class="card fda-health" id="fda-health" aria-live="polite">${fdaHealthHtml({ state: "checking" })}</section>
     <div class="home-tiles hidden">${tiles.map(([h, t]) => `<a class="home-tile" href="${h}"><span class="ht-ic">${ICON[h] ?? "•"}</span><span>${esc(t)}</span></a>`).join("")}</div>`;
   startFdaHealth(D);
-  $("#fda-alerts-tile")?.addEventListener("click", () => openFdaAlerts(D, openAlerts));
+  $("#fda-alerts-tile")?.addEventListener("click", () => showFdaAlertsPopup(D, openAlerts));
 }
 
 // ---------- FDA alerts pop-up (Dashboard, Dec 8) ----------
 // Clicking the "FDA alerts" number opens a window listing every open alert, grouped by supplier (most critical first),
 // with the FDA record behind each one. Close with ✕, Esc or a click outside; click the number again to reopen.
-function openFdaAlerts(D, alerts) {
+function showFdaAlertsPopup(D, alerts) {
   document.querySelector(".fa-modal")?.remove();
   const SEV = { critical: 0, warning: 1, info: 2 };
   const ev = Object.fromEntries(D.events.map((e) => [e.id, e]));
