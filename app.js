@@ -2031,7 +2031,7 @@ function healthCard(rows) {
 
 // Quiet refresh: every 2 hours (and when the tab comes back after a while) re-check sign-in, re-load the
 // current screen's data unless someone is typing, and offer a reload when a newer app version is published.
-const APP_VERSION = "2026.12.08-2";
+const APP_VERSION = "2026.12.08-3";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
@@ -2238,7 +2238,7 @@ async function loadSupplierMenu() {
     sb.from("supplier_foods").select("supplier_id,manufacturer_fei,active,link_status"),
     sb.from("supplier_facilities").select("supplier_id,fei_number,ffr_number").is("archived_at", null),
   ]);
-  MENU_SUPS = (a.data ?? []).filter((s) => !s.archived_at); MENU_ARCH = (a.data ?? []).filter((s) => s.archived_at && !s.hidden_at); MENU_HIDDEN = (a.data ?? []).filter((s) => s.hidden_at); // archived still show in search MENU_EVENTS = b.data ?? []; MENU_LINKS = c.data ?? []; MENU_FACS = fa.data ?? [];
+  MENU_SUPS = (a.data ?? []).filter((s) => !s.archived_at); MENU_ARCH = (a.data ?? []).filter((s) => s.archived_at && !s.hidden_at); MENU_HIDDEN = (a.data ?? []).filter((s) => s.hidden_at); MENU_EVENTS = b.data ?? []; MENU_LINKS = c.data ?? []; MENU_FACS = fa.data ?? []; // archived still show in search. (Dec 8: these three were accidentally inside the comment, so the menu never saw facilities or FDA records.)
   paintSupplierMenu();
 }
 let SM_PAGE = 0, SM_LAST = null, SM_F = ""; const SM_PER = 10;
