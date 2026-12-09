@@ -476,7 +476,7 @@ async function supplierWorkspace(id, tab) {
       </div>
     </div>
     ${guardrailBanner(D, s, g)}
-    ${s.reevaluation_required ? `<div class="banner critical"><div><strong>Re-evaluation required.</strong> ${esc(s.reevaluation_reason ?? "FDA event")} (since ${fmtDate(s.reevaluation_since)}). FDA expects a prompt re-evaluation.</div>${linkBtn(`#/suppliers/${id}/reevaluations`, "Re-evaluate", "primary")}</div>` : ""}
+    ${s.reevaluation_required ? `<div class="banner critical"><div><strong>Re-evaluation required.</strong> ${esc(s.reevaluation_reason ?? "FDA event")} (since ${fmtDate(s.reevaluation_since)}). FDA expects a prompt re-evaluation.</div></div>` : ""}
     ${s.fsvp_status === "not_required" ? `<div class="banner"><div><strong>FSVP not required</strong> for this supplier. ${esc(s.notes ?? "")}</div></div>` : `
     <div class="card steps-card hidden">
       <div class="steps">${st.list.map((x, i) => `<a class="step ${x.done ? "done" : ""}" href="${x.go ?? `#/suppliers/${id}/${x.key}`}"><span class="dot">${x.done ? "✓" : i + 1}</span>${esc(x.label)}</a>`).join("")}</div>
@@ -516,16 +516,18 @@ async function supplierWorkspace(id, tab) {
           <label class="wide">Notes<textarea name="notes">${esc(s.notes ?? "")}</textarea></label>
           <div class="wide edit-only"><button class="primary" type="submit">Save details</button></div>
         </form></div>
+      ${importHistoryCard(s, D.events.filter((e) => e.supplier_id === id && !e.match_rejected && e.source === "import_refusal"))}
       <details class="card fda-drop" id="fda" ${P.get("event") || fk ? "open" : ""}><summary class="card-head"><h2>FDA records${fk ? " — " + esc(fk.label) : ""} <span class="muted small">(${ev.length})</span></h2>${fk ? linkBtn(`#/suppliers/${id}/overview`, "Show all FDA records") : ""}</summary>
         <p class="help">Pulled automatically every day. ${s.fei_number ? "" : "<strong>No FEI yet, so only recalls are checked (by company name).</strong>"} ${s.fei_number ? `<a href="${fdaProfile(s.fei_number)}" target="_blank" rel="noopener">FDA firm profile, incl. import alerts ↗</a>` : ""}</p>
         ${ev.length ? ev.map((e) => `<div class="event ${["compliance_action", "warning_letter", "import_refusal"].includes(e.source) || /OAI|^Class I$/.test(e.classification ?? "") ? "critical" : /VAI|Class II/.test(e.classification ?? "") || e.source === "citation" ? "warning" : ""} ${P.get("event") === e.id ? "focus" : ""}" id="ev-${esc(e.id)}">
           <strong>${esc(EV_LABEL[e.source] ?? e.source.replace(/_/g, " "))}</strong> ${e.classification ? badge("muted", clsLabel(e.classification)) : ""} <span class="muted">${fmtDate(e.event_date)} · FDA ID ${esc(e.external_id)}</span>
           <div>${esc(e.summary)}</div>
-          <div class="actions">${e.url ? `<a href="${esc(e.url)}" target="_blank" rel="noopener">View at FDA ↗</a>` : ""}${canEdit() ? linkBtn(`#/capas/new?supplier=${id}&source=fda_finding&event=${e.id}&issue=${encodeURIComponent(e.source.replace(/_/g, " ") + " " + (e.classification ?? "") + " " + (e.event_date ?? ""))}`, "Open CAPA") : ""}</div>
+          <div class="actions">${e.url ? `<a href="${esc(e.url)}" target="_blank" rel="noopener">View at FDA ↗</a>` : ""}</div>
           ${e.needs_match_review && canEdit() ? `<div class="match"><span>Matched by company name. <strong>Is this really this supplier?</strong></span><button data-match="${esc(e.id)}" data-ok="1">Yes, it's them</button><button data-match="${esc(e.id)}" data-ok="0">No, different company</button></div>` : ""}
         </div>`).join("") : empty("No FDA records found", "Nothing on file at FDA for this supplier so far.")}
       </details>`;
       if (fk) setTimeout(() => $("#fda")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+      wireImportHistory(id);
       $("#sup-form").addEventListener("submit", async (e) => {
         e.preventDefault();
         const d = formData(e.target);
@@ -2031,7 +2033,7 @@ function healthCard(rows) {
 
 // Quiet refresh: every 2 hours (and when the tab comes back after a while) re-check sign-in, re-load the
 // current screen's data unless someone is typing, and offer a reload when a newer app version is published.
-const APP_VERSION = "2026.12.08-7";
+const APP_VERSION = "2026.12.09-1";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
@@ -2732,6 +2734,39 @@ const lastSignedEval = (D, l) => D.evals.filter((e) => e.food_id === l.id && e.s
 const openFdaAlerts = (D, l) => D.alerts.filter((a) => a.supplier_id === l.supplier_id && a.kind === "fda" && a.status === "open" && ["warning", "critical"].includes(a.severity));
 
 // FDA registrations are renewed Oct 1 – Dec 31 of every even-numbered year (21 CFR 1.230(b)).
+// Import history (Marcus, Dec 9). FDA publishes refused shipments only (shipments that cleared are not public), so the
+// history is every FDA import refusal on file for the supplier, all years, plus the shipments logged in Vettly's
+// pre-shipment check for this supplier.
+function importHistoryCard(s, refusals) {
+  const rows = [...refusals].sort((a, b) => String(b.event_date ?? "").localeCompare(String(a.event_date ?? "")));
+  const det = (e) => e.details ?? {};
+  const years = {}; rows.forEach((e) => { const y = (e.event_date ?? "").slice(0, 4) || "?"; years[y] = (years[y] ?? 0) + 1; });
+  const yearLine = Object.entries(years).sort((a, b) => b[0].localeCompare(a[0])).map(([y, n]) => `${y}: ${n}`).join(" · ");
+  const SHOW = 10;
+  const row = (e, i) => { const d = det(e); return `<tr class="${i >= SHOW ? "ih-more hidden" : ""}">
+      <td class="nowrap">${fmtDate(e.event_date)}</td>
+      <td>${esc(d.ProductCodeDescription ?? e.summary ?? "")}${d.ProductCode ? ` <span class="muted small">(${esc(d.ProductCode)})</span>` : ""}${String(d.FDASampleAnalysis ?? "").trim() === "Yes" ? ` ${badge("warning", "FDA sampled")}` : ""}</td>
+      <td class="nowrap">${d.RefusalCharges ? `Charge ${esc(d.RefusalCharges)}` : esc(clsLabel(e.classification ?? ""))}</td>
+      <td>${esc(d.FirmName ?? "")}${d.FEINumber ? `<div class="muted small">FEI ${esc(d.FEINumber)}</div>` : ""}${e.needs_match_review ? `<div>${badge("warning", "Matched by name, confirm")}</div>` : ""}</td>
+      <td class="nowrap">${esc(d.ShipmentID ?? e.external_id ?? "")}${e.url ? `<div><a href="${esc(e.url)}" target="_blank" rel="noopener">View at FDA ↗</a></div>` : ""}</td></tr>`; };
+  return `<details class="card" id="import-history" open><summary class="card-head"><h2>Import history <span class="muted small">(${rows.length} FDA refusal${rows.length === 1 ? "" : "s"})</span></h2></summary>
+    <p class="help">Every shipment from this supplier that FDA refused at the U.S. border, all years. FDA doesn't publish shipments that cleared, so those come from the shipments you log in Vettly (below).</p>
+    ${rows.length ? `<p class="small"><strong>Last refusal ${fmtDate(rows[0].event_date)}</strong>${yearLine ? ` · By year: ${esc(yearLine)}` : ""}</p>
+    <div class="table-wrap"><table class="stack ih-table"><thead><tr><th>Refused</th><th>Product</th><th>Reason</th><th>Firm on the shipment</th><th>Shipment</th></tr></thead><tbody>${rows.map(row).join("")}</tbody></table></div>
+    ${rows.length > SHOW ? `<button type="button" class="ih-all">Show all ${rows.length}</button>` : ""}`
+    : `<p class="muted">No FDA import refusals on file for this supplier.</p>`}
+    <h3 class="ih-sub">Your shipments logged in Vettly</h3><div id="ih-ships" class="muted small">Loading…</div></details>`;
+}
+async function wireImportHistory(sid) {
+  $("#import-history .ih-all")?.addEventListener("click", (e) => { $$("#import-history .ih-more").forEach((r) => r.classList.remove("hidden")); e.target.remove(); });
+  const box = $("#ih-ships"); if (!box) return;
+  try {
+    const list = await q(sb.from("shipment_checks").select("arrival_date,po_number,result,checked_at,checked_by").eq("supplier_id", sid).order("arrival_date", { ascending: false }).limit(50));
+    box.className = "";
+    box.innerHTML = list.length ? `<table class="stack"><thead><tr><th>Arrival</th><th>PO</th><th>Pre-shipment check</th><th>Checked by</th></tr></thead><tbody>${list.map((x) => `<tr><td>${fmtDate(x.arrival_date)}</td><td>${esc(x.po_number ?? "")}</td><td>${badge(x.result === "green" ? "ok" : x.result === "red" ? "critical" : "warning", x.result === "green" ? "Clear" : x.result === "red" ? "Blocked" : "Check")}</td><td>${esc(x.checked_by ?? "")}</td></tr>`).join("")}</tbody></table>`
+      : `<p class="muted small">None logged yet. Shipments you run through the pre-shipment check appear here.</p>`;
+  } catch { box.textContent = "Couldn't load shipments."; }
+}
 // FDA food facility registration card on the supplier Overview (Dec 8). The number is confidential at FDA, so it is a
 // record-keeping field and an in-app search key only; it is never sent to FDA searches.
 function ffrCard(s) {

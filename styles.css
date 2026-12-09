@@ -1309,3 +1309,7 @@ button.tcard:hover { border-color: #9CA3AF; box-shadow: 0 1px 4px rgba(0,0,0,.08
 .sup-menu a.sm-sup.sm-partial:not(.active) .av-wrap { filter: grayscale(1); opacity: .5; }
 .sup-menu a.sm-sup.sm-partial:not(.active):hover .sm-name, .sup-menu a.sm-sup.sm-partial:not(.active):hover .av-wrap { opacity: .85; }
 .sm-part-head { font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em; color: #9CA3AF; padding: 6px 4px 4px; }
+
+/* Import history (Dec 9) */
+.ih-table td { vertical-align: top; } .ih-table .nowrap, .ih-table td.nowrap { white-space: nowrap; }
+.ih-sub { font-size: 15px; margin: 18px 0 6px; } .ih-all { margin-top: 8px; }
