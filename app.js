@@ -138,7 +138,7 @@ function guardrail(D, s) {
 const guardrailBanner = (D, s, g = guardrail(D, s)) => g ? `<div class="banner critical guard" role="alert">
   <div><strong>⚠ Do not purchase until resolved:</strong> ${esc(g.reasons.join("; "))}.
   <div class="affected"><strong>Affected SKUs:</strong> ${g.affected.length ? g.affected.map((l) => `<span class="chip">${esc(D.linkName(l))}</span>`).join(" ") : "all items from this supplier"}</div></div>
-  ${canEdit() ? linkBtn(`#/capas/new?supplier=${s.id}`, "Open CAPA", "primary") : ""}</div>` : "";
+</div>` : "";
 
 // Setup steps for a supplier (keeps navigation obvious)
 function steps(D, s) {
@@ -170,7 +170,7 @@ function actionQueue(D) {
   const supName = (id) => D.sup[id]?.name ?? "";
   for (const a of D.alerts.filter((a) => a.kind === "fda" && a.status !== "resolved")) {
     add({ prio: a.severity === "critical" ? 0 : 2, kind: "FDA finding", title: a.title, sid: a.supplier_id, item: "", due: a.created_at.slice(0, 10), dueText: `Found ${fmtDate(a.created_at)}`,
-      actions: [[`#/suppliers/${a.supplier_id}/overview?event=${a.event_id ?? ""}`, "Review"], [`#/capas/new?supplier=${a.supplier_id}&source=fda_finding&alert=${a.id}&issue=${encodeURIComponent(a.title)}`, "Open CAPA"]], alert: a });
+      actions: [[`#/suppliers/${a.supplier_id}/overview?event=${a.event_id ?? ""}`, "Review"]], alert: a });
   }
   for (const d of D.due) {
     const n = d.due_on ? daysUntil(d.due_on) : 0;
@@ -191,7 +191,7 @@ function actionQueue(D) {
     if (d.kind !== "reevaluation_required") prio = n < 0 ? Math.min(prio, 1) : n <= 30 ? prio : prio + 1;
     if (d.kind === "audit_due" && n < 0) prio = 0;
     const actions = [...map[1]];
-    if (["document_expiring", "audit_due", "verification_due"].includes(d.kind) && n < 0 && d.supplier_id) actions.push([`#/capas/new?supplier=${d.supplier_id}&source=${d.kind === "document_expiring" ? "certificate_expiry" : "audit_gap"}&link=${link ? d.ref_id : ""}&issue=${encodeURIComponent(d.item + " overdue")}`, "Open CAPA"]);
+    // (Open CAPA action removed)
     add({ prio, kind: map[0], title: d.item, sid: d.supplier_id, item: link ? D.linkName(link) : "", due: d.due_on, dueText: dueBadge(d.due_on), actions });
   }
   for (const d of D.docs.filter((d) => d.review_status === "pending_review" && d.doc_status === "current")) add({ prio: 1, kind: "Supplier upload", title: `Review supplier upload: ${d.doc_type}`, sid: d.supplier_id, item: d.item_id ? `${D.item[d.item_id]?.code ?? ""}` : "", due: d.uploaded_at?.slice(0, 10), dueText: `Received ${fmtDate(d.uploaded_at)}`, actions: [[`#/vault?doc=${d.id}`, "Review upload"]] });
@@ -668,7 +668,7 @@ async function supplierWorkspace(id, tab) {
           <label class="wide">Notes<input name="notes"></label>
           <div class="wide"><button class="primary" type="submit">Schedule</button></div>
         </form>` : noLinks}</details></div>
-      <div class="card"><h2>History</h2>${hist.length ? `<table class="stack"><thead><tr><th>Date</th><th>Activity</th><th>Item</th><th>By</th><th>Result</th><th>Next due</th><th></th></tr></thead><tbody>${hist.map((v) => `<tr><td>${fmtDate(v.activity_date)}</td><td>${esc(ACTIVITY[v.activity_type] ?? v.activity_type)}</td><td>${esc(D.linkById(v.food_id))}</td><td>${esc(D.qi[v.qi_id]?.full_name ?? v.performed_by ?? "")}</td><td>${v.result ? badge(v.result, v.result) : "—"}</td><td>${dueBadge(v.next_due)}</td><td class="edit-only">${v.result && v.result !== "pass" ? linkBtn(`#/capas/new?supplier=${id}&link=${v.food_id ?? ""}&verification=${v.id}&source=${v.activity_type === "sampling_testing" ? "lab_test" : "audit_gap"}&issue=${encodeURIComponent(ACTIVITY[v.activity_type] + " " + v.result)}`, "Open CAPA") : ""}</td></tr>`).join("")}</tbody></table>` : empty("No completed activities yet", "Log the first one above.")}</div>`;
+      <div class="card"><h2>History</h2>${hist.length ? `<table class="stack"><thead><tr><th>Date</th><th>Activity</th><th>Item</th><th>By</th><th>Result</th><th>Next due</th><th></th></tr></thead><tbody>${hist.map((v) => `<tr><td>${fmtDate(v.activity_date)}</td><td>${esc(ACTIVITY[v.activity_type] ?? v.activity_type)}</td><td>${esc(D.linkById(v.food_id))}</td><td>${esc(D.qi[v.qi_id]?.full_name ?? v.performed_by ?? "")}</td><td>${v.result ? badge(v.result, v.result) : "—"}</td><td>${dueBadge(v.next_due)}</td><td></td></tr>`).join("")}</tbody></table>` : empty("No completed activities yet", "Log the first one above.")}</div>`;
       $("#vf-form")?.addEventListener("submit", async (e) => {
         e.preventDefault();
         const d = formData(e.target);
@@ -819,7 +819,7 @@ async function supplierWorkspace(id, tab) {
 
     // ----- CAPAs -----
     capas() {
-      body.innerHTML = `<div class="card"><div class="card-head"><h2>CAPAs for this supplier</h2>${canEdit() ? linkBtn(`#/capas/new?supplier=${id}`, "+ Open CAPA", "primary") : ""}</div>${capaTable(D, myCAs)}</div>`;
+      body.innerHTML = `<div class="card"><div class="card-head"><h2>CAPAs for this supplier</h2></div>${capaTable(D, myCAs)}</div>`;
     },
   };
   (T[tab] ?? T.overview)();
@@ -1104,7 +1104,7 @@ async function capasList() {
   const D = await loadAll();
   const f = qs().get("status") ?? "active";
   const list = D.cas.filter((c) => f === "all" || (f === "active" ? c.status !== "closed" : c.status === f));
-  view.innerHTML = `${head("CAPAs", "Corrective and preventive actions: what went wrong, containment, root cause, the fix, and sign-off that it worked.", canEdit() ? linkBtn("#/capas/new", "+ Open CAPA", "primary") : "")}
+  view.innerHTML = `${head("CAPAs", "Corrective and preventive actions: what went wrong, containment, root cause, the fix, and sign-off that it worked.", "")}
     <div class="toolbar"><select id="c-filter" aria-label="Show">${opts([["active", "Not closed"], ["open", "Open"], ["in_progress", "In progress"], ["pending_approval", "Waiting for approval"], ["closed", "Closed"], ["all", "All"]], f)}</select></div>
     <div class="card" style="padding:0">${capaTable(D, list)}</div>`;
   $("#c-filter").addEventListener("change", (e) => go(`#/capas?status=${e.target.value}`));
@@ -1139,7 +1139,7 @@ async function capaNew() {
         <p class="hint">A hold stays locked until containment is logged and a Qualified Individual signs off that the fix worked.</p>
       </fieldset>
       <input type="hidden" name="alert_id" value="${esc(P.get("alert") ?? "")}"><input type="hidden" name="verification_id" value="${esc(P.get("verification") ?? "")}">
-      <button class="primary" type="submit">Open CAPA</button>
+      <button class="primary" type="submit">Save CAPA</button>
     </form>`;
   const f = $("#capa-form");
   const fillLinks = () => { $("#c-link").innerHTML = opts([["", "All items / not item-specific"], ...D.activeLinks(f.supplier_id.value).map((l) => [l.id, D.linkName(l)])], P.get("link")); };
@@ -1705,7 +1705,7 @@ async function monitoringPage() {
       <td>${v.status === "scheduled" ? dueBadge(v.due_date) : fmtDate(v.activity_date)}</td><td>${esc(ACTIVITY[v.activity_type] ?? v.activity_type)}${v.status === "scheduled" ? " " + badge("open", "Scheduled") : ""}</td>
       <td><a href="#/suppliers/${v.supplier_id}/verification">${esc(D.sup[v.supplier_id]?.name ?? "")}</a></td><td>${esc(D.linkById(v.food_id))}</td>
       <td>${v.result ? badge(v.result, v.result) : "—"}</td><td class="small">${esc(v.notes ?? "")}</td>
-      <td class="actions edit-only">${v.status === "scheduled" ? linkBtn(`#/suppliers/${v.supplier_id}/verification?task=${v.id}`, "Log result", "primary") : v.result && v.result !== "pass" ? (D.cas.some((c) => c.verification_id === v.id) ? linkBtn(`#/capas/${D.cas.find((c) => c.verification_id === v.id).id}`, "View CAPA") : linkBtn(`#/capas/new?supplier=${v.supplier_id}&link=${v.food_id ?? ""}&verification=${v.id}&source=${v.activity_type === "sampling_testing" ? "lab_test" : "audit_gap"}&issue=${encodeURIComponent(ACTIVITY[v.activity_type] + " " + v.result)}`, "Open CAPA")) : ""}</td></tr>`).join("")}</tbody></table>` : empty("No checks match", "Log the first one above, or change the filters.")}</div>`;
+      <td class="actions edit-only">${v.status === "scheduled" ? linkBtn(`#/suppliers/${v.supplier_id}/verification?task=${v.id}`, "Log result", "primary") : v.result && v.result !== "pass" ? (D.cas.some((c) => c.verification_id === v.id) ? linkBtn(`#/capas/${D.cas.find((c) => c.verification_id === v.id).id}`, "View CAPA") : "") : ""}</td></tr>`).join("")}</tbody></table>` : empty("No checks match", "Log the first one above, or change the filters.")}</div>`;
   const mf = $("#mon-form");
   if (mf) {
     const fill = () => { $("#mon-link").innerHTML = opts([["", "All items"], ...D.activeLinks(mf.supplier_id.value).map((l) => [l.id, D.linkName(l)])]); };
@@ -1817,7 +1817,7 @@ function readiness(D, sid, itemId, arrival) {
   const st = s.fsvp_status;
   if (st === "approved") add("pass", "Supplier approved", "FSVP status is Approved.");
   else if (st === "conditional" || st === "watch") add("warn", `Supplier is ${STATUS_LABEL[st]}`, "Buying is allowed, but confirm the conditions are met.", "QA confirmation that the supplier's conditions are met", [`#/suppliers/${sid}/reevaluations`, "See conditions"]);
-  else if (st === "hold") add("fail", "Supplier is On Hold", "Do not buy from this supplier until the hold is lifted.", "Close the CAPA and lift the hold", [`#/suppliers/${sid}/capas`, "Open CAPAs"]);
+  else if (st === "hold") add("fail", "Supplier is On Hold", "Do not buy from this supplier until the hold is lifted.", "Close the CAPA and lift the hold", [`#/suppliers/${sid}/capas`, "View CAPAs"]);
   else add("fail", "Supplier not approved yet", "No signed FSVP approval for this supplier.", "A signed evaluation approving the supplier", [`#/suppliers/${sid}/reevaluations`, "Evaluate & sign"]);
   if (s.reevaluation_required) add("fail", "Re-evaluation required", s.reevaluation_reason ?? "Serious FDA event", "A new signed evaluation after the FDA event", [`#/suppliers/${sid}/reevaluations`, "Re-evaluate"]);
 
@@ -1826,7 +1826,7 @@ function readiness(D, sid, itemId, arrival) {
     add("fail", "SKU not approved for this supplier", `${it.code} isn't linked to ${s.name}.`, "Onboard this SKU for this supplier (hazard analysis + signed evaluation)", [`#/onboard?supplier=${sid}&item=${itemId}`, "Onboard SKU"]);
   } else {
     const ls = link.link_status;
-    if (ls === "on_hold") add("fail", "This SKU is On Hold for this supplier", link.hold_reason ?? "", "Close the CAPA and lift the item hold", [`#/suppliers/${sid}/capas`, "Open CAPAs"]);
+    if (ls === "on_hold") add("fail", "This SKU is On Hold for this supplier", link.hold_reason ?? "", "Close the CAPA and lift the item hold", [`#/suppliers/${sid}/capas`, "View CAPAs"]);
     else if (ls === "pending") add("fail", "SKU not approved for this supplier yet", "No signed evaluation for this supplier + SKU.", "A signed evaluation for this SKU", [`#/suppliers/${sid}/reevaluations?link=${link.id}`, "Evaluate & sign"]);
     else if (ls === "conditional") add("warn", "SKU approved with conditions", "Check the conditions before buying.", "QA confirmation that conditions are met", [`#/suppliers/${sid}/reevaluations?link=${link.id}`, "See conditions"]);
     else add("pass", "SKU approved for this supplier", "Signed approval on file.");
@@ -1874,13 +1874,13 @@ function readiness(D, sid, itemId, arrival) {
       .filter((d) => { const v = D.verifs.find((x) => x.id === d.ref_id); return v && (!v.food_id || v.food_id === link.id); });
     lapsed.forEach((d) => add("fail", `${d.item} ${d.due_on < today() ? "(overdue)" : "before arrival"}`, `Due ${by(d.due_on)}.`, "Completed verification", [dueHash(d, D), "Log verification"]));
     const failedOpen = D.verifs.filter((v) => v.supplier_id === sid && v.result === "fail" && (!v.food_id || v.food_id === link.id)).filter((v) => D.cas.some((c) => c.verification_id === v.id && c.status !== "closed"));
-    failedOpen.forEach((v) => add("fail", `Failed ${ACTIVITY[v.activity_type].toLowerCase()} not resolved`, `${by(v.activity_date)} — CAPA still open.`, "Close the CAPA (fix verified)", [`#/capas/${D.cas.find((c) => c.verification_id === v.id).id}`, "Open CAPA"]));
+    failedOpen.forEach((v) => add("fail", `Failed ${ACTIVITY[v.activity_type].toLowerCase()} not resolved`, `${by(v.activity_date)} — CAPA still open.`, "Close the CAPA (fix verified)", [`#/capas/${D.cas.find((c) => c.verification_id === v.id).id}`, "View CAPA"]));
     if (!pending.length && !lapsed.length && !failedOpen.length) add("pass", "Verification & lab tests up to date", "Nothing due before arrival.");
   }
 
   // 6. Open CAPAs
   const capas = D.cas.filter((c) => c.supplier_id === sid && c.status !== "closed" && (!c.food_id || c.food_id === link?.id) && !c.verification_id);
-  capas.forEach((c) => add(c.hold_placed !== "none" ? "fail" : "warn", "Open CAPA", c.issue, "CAPA closed by the approver", [`#/capas/${c.id}`, "Open CAPA"]));
+  capas.forEach((c) => add(c.hold_placed !== "none" ? "fail" : "warn", "Open CAPA", c.issue, "CAPA closed by the approver", [`#/capas/${c.id}`, "View CAPA"]));
 
   // 7. Documents valid through arrival, in English
   const docs = D.docs.filter((d) => d.supplier_id === sid && d.doc_status === "current" && (D.docPairs ? docCovers(D, d, link ?? { id: null, supplier_id: sid }) || (!d.food_id && !link) : (!d.food_id || d.food_id === link?.id)) && (!d.item_id || d.item_id === itemId));
@@ -2033,7 +2033,7 @@ function healthCard(rows) {
 
 // Quiet refresh: every 2 hours (and when the tab comes back after a while) re-check sign-in, re-load the
 // current screen's data unless someone is typing, and offer a reload when a newer app version is published.
-const APP_VERSION = "2026.12.09-1";
+const APP_VERSION = "2026.12.10-1";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
@@ -3047,7 +3047,7 @@ function drawerHtml(D, l) {
     <div class="dpanels">
     <div class="dpanel" data-panel="overview" ${DTAB === "overview" ? "" : "hidden"}>
       ${fdaA.length ? `<div class="banner critical"><div><strong>New FDA activity:</strong> ${fdaA.map((a) => esc(a.title)).join("; ")}<div class="small">Review it, then decide: reevaluate, hold or CAPA.</div></div>
-        ${ro ? "" : `<div class="actions"><button data-fda="reeval" class="primary">Reevaluate</button><button data-fda="hold">Hold</button><button data-fda="capa">Open CAPA</button><button data-fda="ok">Reviewed — no action</button></div>`}</div>` : ""}
+        ${ro ? "" : `<div class="actions"><button data-fda="reeval" class="primary">Reevaluate</button><button data-fda="hold">Hold</button><button data-fda="ok">Reviewed — no action</button></div>`}</div>` : ""}
       ${l.reevaluation_required ? `<div class="banner"><div><strong>Reevaluation required</strong> since ${fmtDate(l.reevaluation_since)}: ${esc(l.reevaluation_reason ?? "")}</div></div>` : ""}
       ${l.link_status === "on_hold" ? `<div class="banner critical"><div><strong>On hold${l.hold_scope === "facility" ? " (whole supplier)" : ""}:</strong> ${esc(l.hold_reason ?? "")}<div class="small">Locked until a CAPA has containment and a QI signs off that the fix worked.</div></div></div>` : ""}
       ${ro ? "" : `<details class="dacts-more"><summary>⋯ More actions</summary><div class="actions dacts">${l.link_status === "on_hold" ? `<button id="d-release">Release hold</button>` : `<button id="d-hold">Hold this item</button>`}${AM_QI && l.link_status !== "on_hold" ? `<button id="d-cascade">Hold whole supplier</button>` : ""}<button id="d-reeval">Reevaluate now</button><button id="d-clone">Clone setup</button></div></details>`}
@@ -3074,7 +3074,7 @@ function drawerHtml(D, l) {
       ${section("capa", "CAPAs & holds (§1.508)", openCapas ? badge("critical", openCapas + " open") : "None open", capaSection(D, l, capas))}
       ${section("reeval", "Reevaluation (§1.505)", l.reevaluation_required ? badge("critical", "Required now") : l.next_evaluation_due ? `Due ${fmtDate(l.next_evaluation_due)}` : badge("muted", "Not approved yet"), reevalSection(D, l, h))}</div>
     </div>
-    ${ro ? "" : `<div class="dfoot"><button id="f-void" class="link void-link" title="Void this supplier + item pairing (kept in Voided / Archived records)">Void pairing…</button><span class="dfoot-gap"></span><button id="f-request">Request Supplier Doc</button><button id="f-verify">Log Verification</button><button id="f-capa">Open CAPA</button><button id="f-broker" class="primary">Generate Broker Sheet</button></div>`}`;
+    ${ro ? "" : `<div class="dfoot"><button id="f-void" class="link void-link" title="Void this supplier + item pairing (kept in Voided / Archived records)">Void pairing…</button><span class="dfoot-gap"></span><button id="f-request">Request Supplier Doc</button><button id="f-verify">Log Verification</button><button id="f-broker" class="primary">Generate Broker Sheet</button></div>`}`;
 }
 
 // Split-screen document viewer: file on the left, extracted facts + checks + QI sign-off on the right.
@@ -3355,7 +3355,7 @@ function capaSection(D, l, capas) {
   return `${capas.length ? `<table class="compact"><tbody>${capas.map((c) => `<tr class="click" data-href="#/capas/${c.id}"><td><a href="#/capas/${c.id}">${esc(c.issue)}</a><div class="muted small">${esc(CAPA_TRIGGER[c.trigger_ref] ?? SOURCE[c.source_type] ?? "")} · opened ${fmtDate(c.opened_on)}${c.food_id ? "" : " · whole supplier"}</div></td><td>${badge(c.severity === "critical" ? "critical" : c.severity === "minor" ? "muted" : "warning", SEVERITY[c.severity] ?? "")}</td><td>${badge(capaTone(c), CAPA_STATUS[c.status])}</td><td>${canEdit() ? `<button class="link void-link" data-void="corrective_actions" data-id="${esc(c.id)}" data-what="this CAPA">Void</button>` : ""}</td></tr>`).join("")}</tbody></table>` : `<p class="muted small">No CAPAs.</p>`}
     ${lots.length ? `<h4>Lot holds</h4><table class="compact"><tbody>${lots.map((x) => `<tr><td>Lot <strong>${esc(x.lot_number)}</strong><div class="muted small">${esc(x.reason)}</div></td><td>${x.status === "on_hold" ? badge("hold", "On hold") : badge("ok", "Released " + fmtDate(x.released_at))}</td>
       <td>${x.status === "on_hold" && AM_QI ? `<button data-lotrel="${esc(x.id)}">Release</button>` : ""}</td></tr>`).join("")}</tbody></table>` : ""}
-    ${canEdit() ? `<div class="actions"><button id="d-capa2" class="primary">Open CAPA</button><button id="d-lothold">Hold a lot</button></div>` : ""}`;
+    ${canEdit() ? `<div class="actions"><button id="d-lothold">Hold a lot</button></div>` : ""}`;
 }
 
 // ----- supplier registration / agent / change log -----
@@ -3405,8 +3405,6 @@ function wireDrawer(D, l, dr) {
   const hold = async () => {
     const why = await askText(`Why put ${it?.code ?? "this item"} from ${s.name} on hold?`); if (why === null) return;
     await q(sb.from("supplier_foods").update({ link_status: "on_hold", hold_reason: why || "Hold placed", hold_scope: "pair" }).eq("id", l.id));
-    const yes = await askChoice("Hold placed. Open a CAPA now? (The hold can only be lifted through a CAPA.)", [["yes", "Open CAPA"], ["no", "Later"]]);
-    if (yes === "yes") return capaFromPair(D, l, { trigger: "manual", issue: why, hold: "item" });
     done("Item on hold.", "capa");
   };
   $("#d-hold", dr)?.addEventListener("click", () => run(hold));
@@ -3516,9 +3514,9 @@ function wireDrawer(D, l, dr) {
     else if (!d.auditor_name || !d.auditor_independent || !d.auditor_no_conflict) return toast("Onsite audit: name the auditor and confirm they're independent with no conflict of interest.", 6000);
     const [v] = await q(sb.from("verification_activities").insert({ ...d, supplier_id: l.supplier_id, food_id: l.id, status: "done", qi_id: l.verification_reviewer_qi }).select());
     if (d.result === "fail") {
-      const c = await askChoice("Verification failed. What now?", [["item", "Hold this item + open CAPA"], ["capa", "Open CAPA only"], ["none", "Nothing yet"]]);
+      const c = await askChoice("Verification failed. What now?", [["item", "Hold this item"], ["none", "Nothing yet"]]);
       if (c === "item") await q(sb.from("supplier_foods").update({ link_status: "on_hold", hold_reason: "Failed verification " + fmtDate(d.activity_date), hold_scope: "pair" }).eq("id", l.id));
-      if (c !== "none") return capaFromPair(D, l, { trigger: "failed_verification", issue: `Verification failed (${ACTIVITY[d.activity_type]}, ${fmtDate(d.activity_date)})${d.notes ? ": " + d.notes : ""}`, hold: c === "item" ? "item" : "none", verification: v.id, severity: "major" });
+      if (false) return capaFromPair(D, l, { trigger: "failed_verification", issue: `Verification failed (${ACTIVITY[d.activity_type]}, ${fmtDate(d.activity_date)})${d.notes ? ": " + d.notes : ""}`, hold: c === "item" ? "item" : "none", verification: v.id, severity: "major" });
     }
     done("Verification logged.", "verify");
   }));
@@ -3613,8 +3611,6 @@ function wireDrawer(D, l, dr) {
   // capa / lots
   $("#d-lothold", dr)?.addEventListener("click", () => run(async () => {
     const lot = await askText("Which lot number?"); if (!lot) return;
-    const c = await askChoice(`Hold lot ${lot}. A lot hold needs a CAPA to release. Open one now?`, [["yes", "Hold lot + open CAPA"], ["no", "Hold lot only"]]);
-    if (c === "yes") return capaFromPair(D, l, { trigger: "manual", hold: "lots", lots: lot, issue: `Lot ${lot} on hold` });
     await q(sb.from("lot_holds").insert({ supplier_id: l.supplier_id, food_id: l.id, lot_number: lot.trim(), reason: "Held from the FSVP drawer" }));
     done(`Lot ${lot} on hold.`, "capa");
   }));
