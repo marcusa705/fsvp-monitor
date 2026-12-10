@@ -42,7 +42,7 @@ const PATHWAY_SHORT = { full: "Full FSVP", exempt: "Exempt", haccp: "Juice/seafo
 const SUPPLIER_TYPE = { manufacturer: "Makes the food (manufacturer / grower)", trader: "Trader, exporter or distributor", unknown: "Not confirmed yet" };
 const LANGS = ["English", "Portuguese", "Spanish", "French", "Dutch", "Arabic", "Hindi", "Thai", "Chinese", "Sinhala", "Urdu", "Other"];
 const ROLES = { admin: "Admin — everything, including users", editor: "Editor — add and change records", viewer: "Viewer — read only" };
-const SUP_TABS = [["overview", "Overview & Risk"], ["imports", "Import history"], ["items", "Linked SKUs & Items"], ["verification", "Verification Schedule & History"], ["reevaluations", "3-Year Reevaluations"], ["documents", "Documents & Translations"], ["capas", "CAPAs"]];
+const SUP_TABS = [["overview", "Overview & Risk"], ["items", "Linked SKUs & Items"], ["verification", "Verification Schedule & History"], ["reevaluations", "3-Year Reevaluations"], ["documents", "Documents & Translations"], ["capas", "CAPAs"]];
 let me = null, myRole = "viewer";
 
 // ---------- helpers ----------
@@ -456,7 +456,7 @@ async function supplierWorkspace(id, tab) {
   view.innerHTML = `
     ${supplierFocusHeader(D, s, tab, openCAs)}
     ${s.hidden_at ? hiddenBanner(s) : ""}
-    ${facilityBar(D, s)}
+    ${facilityBar(D, s, tab)}
     <div class="card sup-head hidden">
       <div class="sup-title">
         <h1>${esc(s.name)}</h1>
@@ -476,7 +476,7 @@ async function supplierWorkspace(id, tab) {
       </div>
     </div>
     ${guardrailBanner(D, s, g)}
-    ${s.reevaluation_required ? `<div class="banner critical"><div><strong>Re-evaluation required.</strong> ${esc(s.reevaluation_reason ?? "FDA event")} (since ${fmtDate(s.reevaluation_since)}). FDA expects a prompt re-evaluation.</div></div>` : ""}
+    ${s.reevaluation_required ? `<div class="banner critical"><div><strong>Re-evaluation required.</strong> ${esc(reevalText(s.reevaluation_reason))} (since ${fmtDate(s.reevaluation_since)}). FDA expects a prompt re-evaluation.</div></div>` : ""}
     ${s.fsvp_status === "not_required" ? `<div class="banner"><div><strong>FSVP not required</strong> for this supplier. ${esc(s.notes ?? "")}</div></div>` : `
     <div class="card steps-card hidden">
       <div class="steps">${st.list.map((x, i) => `<a class="step ${x.done ? "done" : ""}" href="${x.go ?? `#/suppliers/${id}/${x.key}`}"><span class="dot">${x.done ? "✓" : i + 1}</span>${esc(x.label)}</a>`).join("")}</div>
@@ -516,7 +516,6 @@ async function supplierWorkspace(id, tab) {
           <label class="wide">Notes<textarea name="notes">${esc(s.notes ?? "")}</textarea></label>
           <div class="wide edit-only"><button class="primary" type="submit">Save details</button></div>
         </form></div>
-      ${importHistoryCard(s, D.events.filter((e) => e.supplier_id === id && !e.match_rejected && e.source === "import_refusal"))}
       <details class="card fda-drop" id="fda" ${P.get("event") || fk ? "open" : ""}><summary class="card-head"><h2>FDA records${fk ? " — " + esc(fk.label) : ""} <span class="muted small">(${ev.length})</span></h2>${fk ? linkBtn(`#/suppliers/${id}/overview`, "Show all FDA records") : ""}</summary>
         <p class="help">Pulled automatically every day. ${s.fei_number ? "" : "<strong>No FEI yet, so only recalls are checked (by company name).</strong>"} ${s.fei_number ? `<a href="${fdaProfile(s.fei_number)}" target="_blank" rel="noopener">FDA firm profile, incl. import alerts ↗</a>` : ""}</p>
         ${ev.length ? ev.map((e) => `<div class="event ${["compliance_action", "warning_letter", "import_refusal"].includes(e.source) || /OAI|^Class I$/.test(e.classification ?? "") ? "critical" : /VAI|Class II/.test(e.classification ?? "") || e.source === "citation" ? "warning" : ""} ${P.get("event") === e.id ? "focus" : ""}" id="ev-${esc(e.id)}">
@@ -527,7 +526,6 @@ async function supplierWorkspace(id, tab) {
         </div>`).join("") : empty("No FDA records found", "Nothing on file at FDA for this supplier so far.")}
       </details>`;
       if (fk) setTimeout(() => $("#fda")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
-      wireImportHistory(id);
       $("#sup-form").addEventListener("submit", async (e) => {
         e.preventDefault();
         const d = formData(e.target);
@@ -2035,7 +2033,7 @@ function healthCard(rows) {
 
 // Quiet refresh: every 2 hours (and when the tab comes back after a while) re-check sign-in, re-load the
 // current screen's data unless someone is typing, and offer a reload when a newer app version is published.
-const APP_VERSION = "2026.12.10-3";
+const APP_VERSION = "2026.12.10-6";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
@@ -2346,7 +2344,9 @@ const SCORE_COST = { bad: 35, warn: 15, none: 5, ok: 0 };
 const scoreBand = (n) => (n > 80 ? "ok" : n >= 70 ? "warn" : "bad");
 const SCORE_WORD = { ok: "Green", warn: "Yellow", bad: "Red" };
 function fdaTiles(s, events, links) {
-  const feis = [s.fei_number, ...links.map((l) => l.manufacturer_fei)].filter(Boolean);
+  // Facility FEIs count too (Dec 10: suppliers linked only through a facility showed "needs an FEI number").
+  const facFeis = (typeof MENU_FACS !== "undefined" ? MENU_FACS : []).filter((f) => f.supplier_id === s.id && !f.archived_at).map((f) => f.fei_number);
+  const feis = [...new Set([s.fei_number, ...links.map((l) => l.manufacturer_fei), ...facFeis].filter(Boolean).map(String))];
   const all = events.filter((e) => e.supplier_id === s.id && !e.match_rejected);
   const tiles = FDA_TILES.map((t) => {
     const evs = all.filter((e) => t.srcs.includes(e.source)).sort((a, b) => (b.event_date ?? "").localeCompare(a.event_date ?? ""));
@@ -2834,7 +2834,9 @@ async function paintImportEntries(box, s, pick) {
       ${nums.length ? tabs : `<p class="muted">No FEI on file for this supplier yet, so there's nothing to match. Confirm a possible FEI above, or add one on the Overview.</p>`}
       ${nums.length ? `<p class="small"><strong>${shown.length} line${shown.length === 1 ? "" : "s"}</strong> in ${entries} entr${entries === 1 ? "y" : "ies"}${last ? ` · last arrival ${fmtDate(last)}` : ""}${refused ? ` · ${badge("critical", refused + " refused")}` : ""}</p>
       ${shown.length ? `<div class="table-wrap"><table class="stack ih-table"><thead><tr><th>Arrival</th><th>Entry / line</th><th>Product</th>${cur ? "" : "<th>Facility</th>"}<th>Port</th><th>Broker</th><th>FDA decision</th></tr></thead><tbody>${shown.map(row).join("")}</tbody></table></div>
-      ${shown.length > IE_PAGE ? `<button type="button" class="ie-all">Show all ${shown.length}</button>` : ""}` : `<p class="muted">No shipments found for ${cur ? "this FEI" : "these FEIs"} in the months loaded so far.</p>`}` : ""}</div>`;
+      ${shown.length > IE_PAGE ? `<button type="button" class="ie-all">Show all ${shown.length}</button>` : ""}` : `<p class="muted">No shipments found for ${cur ? "this FEI" : "these FEIs"} in the months loaded so far.</p>`}` : ""}
+      <h3 class="ih-sub">Your shipments logged in Vettly</h3><div id="ih-ships" class="muted small">Loading…</div></div>`;
+    wireImportHistory(s.id);
     box.querySelector(".ie-all")?.addEventListener("click", (e) => { box.querySelectorAll(".ie-more").forEach((r) => r.classList.remove("hidden")); e.target.remove(); });
     box.querySelectorAll("[data-iec]").forEach((b) => b.addEventListener("click", async () => {
       const ok = b.dataset.ok === "1";
@@ -4229,7 +4231,7 @@ function supplierFocusHeader(D, s, tab, openCAs) {
   const href = (k) => (k === "__packet" ? `#/vault/export?supplier=${s.id}` : k === "__link" ? `#/onboard?supplier=${s.id}` : `#/suppliers/${s.id}/${k}`);
   const sc = supplierScore(s, D.events, D.links);
   return `<div class="focus-bar">
-      ${avatar(s.name)}<div class="focus-title"><h1>${esc(s.name)}</h1><span class="muted">${esc([s.country, STATUS_LABEL[s.fsvp_status], `FDA ${sc.score}%`].filter(Boolean).join(" · "))}</span></div></div>
+      ${avatar(s.name)}<div class="focus-title"><h1>${esc(s.name)}</h1><span class="muted">${esc([s.country, STATUS_LABEL[s.fsvp_status], `FDA ${sc.score}%`].filter(Boolean).join(" · "))}</span></div>${tab === "overview" ? `<button type="button" class="btn no-print sup-print" onclick="window.print()" title="Print this supplier's overview">Print</button>` : ""}</div>
     <section class="card sup-desc" id="sup-desc">
       ${s.description ? `<p class="desc-text">${esc(s.description)}</p>${canEdit() ? `<button class="link" id="desc-edit">Edit</button>` : ""}`
         : `<div class="desc-empty"><span class="muted">No supplier description provided.</span>${canEdit() ? `<button id="desc-edit">Add</button>` : ""}</div>`}
@@ -5183,13 +5185,15 @@ function facilityTag(D, sid) {
 }
 
 /** Pill bar + facility panel for the supplier page. With no facilities it is just a small "+ Add Facility" button. */
-function facilityBar(D, s) {
-  const fs = D.facOf(s.id), sel = qs().get("fac") ?? "";
+function facilityBar(D, s, tab = "overview") {
+  const fs = D.facOf(s.id), sel = qs().get("fac") ?? "", onImports = tab === "imports";
   const add = canEdit() ? `<button type="button" class="fac-add" data-fac-add="${esc(s.id)}">+ Add Facility</button>` : "";
-  if (!fs.length) return `<div class="fac-bar fac-none">${add}</div><div id="fac-form-slot"></div>`;
-  const pill = (id, label, title = label) => `<button type="button" role="tab" class="fac-pill ${sel === id ? "on" : ""}" aria-selected="${sel === id}" data-fac="${esc(id)}" title="${esc(title)}">${esc(label)}</button>`;
+  // Import history (Dec 10, Marcus): a tab in this bar, next to the facilities, instead of a section on the Overview.
+  const ih = `<a href="#/suppliers/${esc(s.id)}/imports" role="tab" class="fac-pill ih-pill ${onImports ? "on" : ""}" aria-selected="${onImports}">Import history</a>`;
+  if (!fs.length) return `<div class="fac-bar fac-none"><div class="fac-pills" role="tablist">${ih}</div>${add}</div><div id="fac-form-slot"></div>`;
+  const pill = (id, label, title = label) => `<button type="button" role="tab" class="fac-pill ${!onImports && sel === id ? "on" : ""}" aria-selected="${!onImports && sel === id}" data-fac="${esc(id)}" title="${esc(title)}">${esc(label)}</button>`;
   return `<div class="fac-bar" data-sid="${esc(s.id)}">
-      <div class="fac-pills" role="tablist" aria-label="Facilities">${pill("", "All Facilities")}${fs.map((f) => pill(f.id, facLabel(f), [f.name, f.city].filter(Boolean).join(", "))).join("")}</div>${add}
+      <div class="fac-pills" role="tablist" aria-label="Facilities">${pill("", "All Facilities")}${fs.map((f) => pill(f.id, facLabel(f), [f.name, f.city].filter(Boolean).join(", "))).join("")}${ih}</div>${add}
     </div><div id="fac-form-slot"></div>
     <div id="fac-panel">${facilityPanel(D, s, sel)}</div>`;
 }
@@ -5280,17 +5284,26 @@ function openFacilityForm(D, s, f = null) {
   };
   if (!locked) {
     supplierTypeahead(el.name, { local: false, country: () => el.country.value.trim().toUpperCase(), onLocal: () => {}, onFda: lockFrom });
-    $("[data-fac-lookup]", form).onclick = async (e) => {
-      const fei = el.fei_number.value.replace(/\D/g, ""), btn = e.currentTarget;
-      if (fei.length < 6) { showErr("Enter the FEI number first (6 to 10 digits)."); return; }
+    const lookBtn = $("[data-fac-lookup]", form);
+    lookBtn.onclick = async () => {
+      const fei = el.fei_number.value.replace(/\D/g, ""), btn = lookBtn;
+      if (fei.length < 6 || fei.length > 10) { showErr("Enter the FEI number first (6 to 10 digits)."); return; }
       btn.disabled = true; btn.textContent = "Checking…";
       const r = await taFda(fei, null);
+      let x = (r.firms ?? []).find((y) => String(y.fei) === fei);
+      // Dec 10: plants with no FDA inspection or refusal are still in FDA's import entry records (loaded nightly).
+      if (!x) {
+        const [l] = await q(sb.from("import_entry_lines").select("manufacturer_name,manufacturer_line1,manufacturer_line2,manufacturer_city,manufacturer_country,submission_date")
+          .eq("manufacturer_fei", Number(fei)).order("submission_date", { ascending: false }).limit(1)).catch(() => []);
+        if (l) x = { name: l.manufacturer_name, fei, city: l.manufacturer_city, country: l.manufacturer_country,
+          full_address: [l.manufacturer_line1, l.manufacturer_line2, l.manufacturer_city, l.manufacturer_country].filter(Boolean).join("\n"), inspections: 0, recalls: 0, refusals: 0 };
+      }
       btn.disabled = false; btn.textContent = "Find at FDA";
-      if (r.error) return showErr(`FDA records ${r.error === "timeout" ? "took too long" : "aren't available right now"}. You can still add the facility by hand.`);
-      const x = (r.firms ?? []).find((y) => String(y.fei) === fei);
-      if (!x) return showErr(`FDA has no firm with FEI ${fei}. Check the number, or add the facility by hand.`);
+      if (!x && r.error) return showErr(`FDA records ${r.error === "timeout" ? "took too long" : "aren't available right now"}. You can still add the facility by hand.`);
+      if (!x) return showErr(`FDA has no firm with FEI ${fei} in its inspection, refusal or shipment records. Check the number, or add the facility by hand.`);
       showErr(""); lockFrom(x);
     };
+    el.fei_number.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); lookBtn.click(); } });
   }
   function showErr(m) { err.textContent = m; err.hidden = !m; }
   setTimeout(() => (locked ? el.short_name : el.name).focus(), 30);
@@ -5328,6 +5341,7 @@ document.addEventListener("click", async (e) => {
   const D = await loadAll(), s = D.sup[sid]; if (!s) return;
   if (pill) {
     const id = pill.dataset.fac, p = qs(); id ? p.set("fac", id) : p.delete("fac");
+    if (/^#\/suppliers\/[^/]+\/imports/.test(location.hash)) { location.hash = `#/suppliers/${sid}/overview${id ? "?fac=" + encodeURIComponent(id) : ""}`; return; }
     history.replaceState(null, "", location.hash.split("?")[0] + (p.toString() ? "?" + p : ""));
     $$(".fac-pill").forEach((b) => { const on = b.dataset.fac === id; b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); });
     $("#fac-panel").innerHTML = facilityPanel(D, s, id);
@@ -5353,6 +5367,16 @@ async function syncFacilitiesFromFda(sid, { force = false } = {}) {
 }
 window.addEventListener("hashchange", () => { const m = location.hash.match(/^#\/suppliers\/([^/?]+)/); if (m && m[1] !== "new") syncFacilitiesFromFda(m[1]); });
 
+// Re-evaluation reason in plain words: the monitor's internal tags "(history)" / "matched by name - confirm" are not shown as facts.
+function reevalText(r) {
+  const t = String(r ?? "FDA event");
+  const byName = /matched by name|confirm firm match|confirm\)/i.test(t);
+  const clean = t.replace(/\s*\(matched by name - confirm\)/ig, "").replace(/\s*-\s*confirm firm match/ig, "").replace(/\s*\(history\)/ig, "").trim();
+  return byName ? `${clean} — found by company name; not yet confirmed it's this supplier` : clean;
+}
+// Printing the supplier Overview: open the collapsed sections first so everything on the page prints.
+window.addEventListener("beforeprint", () => { $$("#view details").forEach((d) => { if (!d.open) { d.open = true; d.dataset.printOpened = "1"; } }); });
+window.addEventListener("afterprint", () => { $$("#view details[data-print-opened]").forEach((d) => { d.open = false; delete d.dataset.printOpened; }); });
 // ---------- back button ----------
 // "← Back" in the top bar returns to the previous screen inside the app. Each in-app screen
 // gets a position number in history.state; when there is no earlier in-app screen (opened from
@@ -5366,7 +5390,10 @@ window.addEventListener("hashchange", () => { const m = location.hash.match(/^#\
   const isHome = () => /^#?\/?(home)?$/.test(location.hash.split("?")[0]);
   let cur = idx() ?? 0;
   if (idx() === null) stamp(cur);
-  const sync = () => btn.classList.toggle("hidden", isHome() && cur === 0);
+  // Dec 10 (Marcus): show Back only when it's actually needed: there is an earlier screen in the app, and this page
+  // isn't one the left menu opens directly (Home, Reports, Archived, Admin, a supplier's own pages).
+  const MENU_PAGE = /^#?\/?(home|reporting|archived|admin\/[a-z-]+|suppliers\/new|suppliers\/[^/?]+(\/[a-z-]+)?)?$/;
+  const sync = () => btn.classList.toggle("hidden", cur === 0 || MENU_PAGE.test(location.hash.split("?")[0]) || isHome());
   window.addEventListener("hashchange", () => {
     const i = idx();
     if (i === null) { cur += 1; stamp(cur); } else cur = i;

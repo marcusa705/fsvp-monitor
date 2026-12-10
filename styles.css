@@ -1321,3 +1321,12 @@ button.tcard:hover { border-color: #9CA3AF; box-shadow: 0 1px 4px rgba(0,0,0,.08
 .ie-tab-sub { font-weight: 400; font-size: 11px; color: var(--muted, #666); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ie-all { margin-top: 8px; }
 .ie-n { font-size: 11px; color: var(--muted, #666); font-weight: 400; }
+.fac-pill.ih-pill { text-decoration: none; margin-left: 6px; }
+.focus-bar .sup-print { margin-left: auto; }
+/* Supplier Overview print (Dec 10) */
+@media print {
+  #back-btn, .back-btn, .fac-bar, .fac-add, .tabs, .focus-tabs, #submenu, .sup-print, .actions button, [data-fac-edit], .sc-how summary, #run-one { display: none !important; }
+  .focus-bar { border: none !important; }
+  details > summary { list-style: none; }
+  a[href]::after { content: none !important; }
+}
