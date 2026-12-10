@@ -23,7 +23,7 @@ permissions:
   id-token: write   # GitHub sign-in token that Vettly checks; no stored secret
 
 concurrency:
-  group: fda-import-history
+  group: fda-import-history-${{ inputs.only_months || 'all' }}
   cancel-in-progress: false
 
 jobs:
