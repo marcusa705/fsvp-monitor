@@ -290,6 +290,46 @@ def parse_line(line):
     return c
 
 
+DIR_KEY = "dir:v1"  # coverage key for the FDA firm directory (fda_firms)
+
+
+def dir_add(block, agg):
+    """Tally every food manufacturer FEI in a block of complete lines (industry codes 02-52 and 54 = foods and
+    dietary supplements; 53 cosmetics and everything from 55 on are skipped)."""
+    for line in block.split(b"\n"):
+        if len(line) < 40:
+            continue
+        c = line.split(b'","', 13)
+        if len(c) < 14:
+            continue
+        pc = c[5][:2]
+        if not (pc.isdigit() and b"02" <= pc <= b"54") or pc == b"53":
+            continue
+        fei = c[7]
+        if not fei.isdigit():
+            continue
+        day = c[2][:10]  # submission date: always filled and sane (arrival dates can be 1900 or 2036)
+        a = agg.get(fei)
+        if a is None:
+            agg[fei] = [c[8], c[9], c[10], c[11], c[12], day, day, 1, c[6]]
+        else:
+            a[7] += 1
+            if day < a[5]:
+                a[5] = day
+            if day >= a[6]:
+                a[6] = day; a[0] = c[8]; a[1] = c[9]; a[2] = c[10]; a[3] = c[11]; a[4] = c[12]; a[8] = c[6]
+
+
+def dir_send(month, agg):
+    dec = lambda b: b.decode("cp1252", errors="replace").strip() or None
+    day = lambda b: b.decode().replace("/", "-")
+    rows = [{"fei": int(k), "name": dec(a[0]) or "(no name)", "line1": dec(a[1]), "line2": dec(a[2]), "city": dec(a[3]),
+             "country": dec(a[4]), "first": day(a[5]), "last": day(a[6]), "lines": a[7], "product": dec(a[8])} for k, a in agg.items()]
+    for i in range(0, len(rows), 2000):
+        vettly("firms", month=month, rows=rows[i:i + 2000])
+    return len(rows)
+
+
 def scan_file(month, head, matcher, keys):
     file_name = f"Shipment-Details-{month}.zip"
     url = BASE + file_name
@@ -297,6 +337,8 @@ def scan_file(month, head, matcher, keys):
     vettly("file_start", file=file_name, etag=head["etag"], size=head["size"], last_modified=head["last_modified"],
            runner=os.environ.get("GITHUB_RUN_ID"))
     scanned, kept, batch, counts = 0, 0, [], {}
+    want_dir = DIR_KEY in keys
+    agg = {}
 
     def flush():
         nonlocal batch
@@ -323,6 +365,8 @@ def scan_file(month, head, matcher, keys):
                 header_checked = True
                 scanned -= 1
             scanned += block.count(b"\n")
+            if want_dir:
+                dir_add(block, agg)
             if not matcher.rx:
                 continue
             seen = set()
@@ -352,7 +396,11 @@ def scan_file(month, head, matcher, keys):
                     flush()
         if carry.strip():
             scanned += 1
+            if want_dir:
+                dir_add(carry + b"\n", agg)
     flush()
+    if want_dir:
+        counts["firms"] = dir_send(month, agg)
     secs = round(time.time() - t0, 1)
     vettly("file_done", file=file_name, etag=head["etag"], rows_scanned=scanned, rows_kept=kept, seconds=secs, keys=sorted(keys))
     log(f"{file_name}: scanned {scanned:,} rows, kept {kept} {counts} in {secs}s")
@@ -380,7 +428,7 @@ def months():
 
 def main():
     cfg = vettly("config")
-    all_keys = {f"fei:{f['fei_number']}" for f in cfg["feis"]} | {f"name2:{s['supplier_id']}" for s in cfg["names"]}
+    all_keys = {f"fei:{f['fei_number']}" for f in cfg["feis"]} | {f"name2:{s['supplier_id']}" for s in cfg["names"]} | {DIR_KEY}
     log(f"{len({f['fei_number'] for f in cfg['feis']})} FEIs, {len(cfg['names'])} suppliers to match")
     files = {f["file_name"]: f for f in cfg["files"]}
     done = 0
