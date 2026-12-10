@@ -42,7 +42,7 @@ const PATHWAY_SHORT = { full: "Full FSVP", exempt: "Exempt", haccp: "Juice/seafo
 const SUPPLIER_TYPE = { manufacturer: "Makes the food (manufacturer / grower)", trader: "Trader, exporter or distributor", unknown: "Not confirmed yet" };
 const LANGS = ["English", "Portuguese", "Spanish", "French", "Dutch", "Arabic", "Hindi", "Thai", "Chinese", "Sinhala", "Urdu", "Other"];
 const ROLES = { admin: "Admin — everything, including users", editor: "Editor — add and change records", viewer: "Viewer — read only" };
-const SUP_TABS = [["overview", "Overview & Risk"], ["items", "Linked SKUs & Items"], ["verification", "Verification Schedule & History"], ["reevaluations", "3-Year Reevaluations"], ["documents", "Documents & Translations"], ["capas", "CAPAs"]];
+const SUP_TABS = [["overview", "Overview & Risk"], ["imports", "Import history"], ["items", "Linked SKUs & Items"], ["verification", "Verification Schedule & History"], ["reevaluations", "3-Year Reevaluations"], ["documents", "Documents & Translations"], ["capas", "CAPAs"]];
 let me = null, myRole = "viewer";
 
 // ---------- helpers ----------
@@ -818,6 +818,8 @@ async function supplierWorkspace(id, tab) {
     },
 
     // ----- CAPAs -----
+    // ----- Import history: every FDA entry line for this supplier's FEIs, one sub-tab per facility FEI -----
+    imports() { paintImportEntries(body, s, P.get("fei")); },
     capas() {
       body.innerHTML = `<div class="card"><div class="card-head"><h2>CAPAs for this supplier</h2></div>${capaTable(D, myCAs)}</div>`;
     },
@@ -2033,7 +2035,7 @@ function healthCard(rows) {
 
 // Quiet refresh: every 2 hours (and when the tab comes back after a while) re-check sign-in, re-load the
 // current screen's data unless someone is typing, and offer a reload when a newer app version is published.
-const APP_VERSION = "2026.12.10-1";
+const APP_VERSION = "2026.12.10-2";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
@@ -2755,6 +2757,7 @@ function importHistoryCard(s, refusals) {
     <div class="table-wrap"><table class="stack ih-table"><thead><tr><th>Refused</th><th>Product</th><th>Reason</th><th>Firm on the shipment</th><th>Shipment</th></tr></thead><tbody>${rows.map(row).join("")}</tbody></table></div>
     ${rows.length > SHOW ? `<button type="button" class="ih-all">Show all ${rows.length}</button>` : ""}`
     : `<p class="muted">No FDA import refusals on file for this supplier.</p>`}
+    <p class="small"><a href="#/suppliers/${s.id}/imports">See every shipment FDA reviewed (Import history tab) →</a></p>
     <h3 class="ih-sub">Your shipments logged in Vettly</h3><div id="ih-ships" class="muted small">Loading…</div></details>`;
 }
 async function wireImportHistory(sid) {
@@ -2766,6 +2769,80 @@ async function wireImportHistory(sid) {
     box.innerHTML = list.length ? `<table class="stack"><thead><tr><th>Arrival</th><th>PO</th><th>Pre-shipment check</th><th>Checked by</th></tr></thead><tbody>${list.map((x) => `<tr><td>${fmtDate(x.arrival_date)}</td><td>${esc(x.po_number ?? "")}</td><td>${badge(x.result === "green" ? "ok" : x.result === "red" ? "critical" : "warning", x.result === "green" ? "Clear" : x.result === "red" ? "Blocked" : "Check")}</td><td>${esc(x.checked_by ?? "")}</td></tr>`).join("")}</tbody></table>`
       : `<p class="muted small">None logged yet. Shipments you run through the pre-shipment check appear here.</p>`;
   } catch { box.textContent = "Couldn't load shipments."; }
+}
+// Import history tab (Dec 10). Source: FDA's monthly Shipment-Details files, loaded nightly by import-job/ingest.py
+// into import_entry_lines. Lines are matched on the manufacturer FEI; every FEI on file for the supplier counts
+// (supplier record, facilities, and supplier_feis). Possible extra FEIs found by name wait for a person to confirm.
+const IE_PAGE = 50;
+function ieDecision(d) {
+  const t = d ?? "";
+  if (/refus/i.test(t)) return badge("critical", "Refused");
+  if (/detain|seiz|destr|recon/i.test(t)) return badge("warning", t);
+  if (/cancel/i.test(t)) return badge("muted", "Cancelled");
+  return badge("ok", "Released");
+}
+async function paintImportEntries(box, s, pick) {
+  box.innerHTML = `<div class="card"><p class="muted">Loading import history…</p></div>`;
+  try {
+    const [feis, cands, files] = await Promise.all([
+      q(sb.from("import_feis").select("fei_number,origin").eq("supplier_id", s.id)),
+      q(sb.from("import_fei_candidates").select("*").eq("supplier_id", s.id).eq("status", "pending").order("line_count", { ascending: false })),
+      q(sb.from("ingested_files").select("file_name,status").eq("status", "done")),
+    ]);
+    const nums = [...new Set(feis.map((f) => Number(f.fei_number)))];
+    let lines = [];
+    if (nums.length) {
+      for (let from = 0; from < 20000; from += 1000) {
+        const page = await q(sb.from("import_entry_lines").select("shipment_id,entry_number,arrival_date,arrival_raw,submission_date,port_district,product_code,product_description,manufacturer_fei,manufacturer_name,manufacturer_city,filer_name,final_disposition,final_disposition_at")
+          .in("manufacturer_fei", nums).order("submission_date", { ascending: false }).order("shipment_id").range(from, from + 999));
+        lines.push(...page); if (page.length < 1000) break;
+      }
+    }
+    const months = files.map((f) => f.file_name.match(/(\d{4}-\d{2})/)?.[1]).filter(Boolean).sort();
+    const coverage = months.length ? `FDA files loaded: ${months.length} month${months.length === 1 ? "" : "s"}, ${months[0]} to ${months[months.length - 1]}.` : "FDA files are still loading.";
+    const byFei = new Map(nums.map((n) => [n, []]));
+    lines.forEach((l) => byFei.get(Number(l.manufacturer_fei))?.push(l));
+    const fac = Object.fromEntries((MENU_FACS ?? []).filter((f) => f.supplier_id === s.id && f.fei_number).map((f) => [Number(f.fei_number), f]));
+    const label = (n) => { const l = byFei.get(n)?.[0]; return l ? `${l.manufacturer_name}${l.manufacturer_city ? ", " + l.manufacturer_city : ""}` : fac[n]?.name ?? (Number(s.fei_number) === n ? s.name : "No shipments yet"); };
+    const cur = pick && byFei.has(Number(pick)) ? Number(pick) : null;
+    const shown = cur ? byFei.get(cur) : lines;
+    const entries = new Set(shown.map((l) => l.entry_number)).size;
+    const refused = shown.filter((l) => /refus/i.test(l.final_disposition ?? "")).length;
+    const last = shown.find((l) => l.arrival_date)?.arrival_date ?? shown[0]?.submission_date;
+    const tabs = `<nav class="ie-tabs" aria-label="Facilities">
+      <a href="#/suppliers/${s.id}/imports" class="${cur ? "" : "on"}">All facilities <span class="pill">${lines.length}</span></a>
+      ${nums.sort((a, b) => byFei.get(b).length - byFei.get(a).length).map((n) => `<a href="#/suppliers/${s.id}/imports?fei=${n}" class="${cur === n ? "on" : ""}" title="${esc(label(n))}">FEI ${n} <span class="pill">${byFei.get(n).length}</span><span class="ie-tab-sub">${esc(label(n))}</span></a>`).join("")}
+    </nav>`;
+    const row = (l, i) => `<tr class="${i >= IE_PAGE ? "ie-more hidden" : ""}">
+      <td class="nowrap">${l.arrival_date ? fmtDate(l.arrival_date) : `<span class="muted">${esc((l.arrival_raw ?? "").slice(0, 10) || "—")}</span>`}</td>
+      <td class="nowrap">${esc(l.shipment_id)}</td>
+      <td>${esc(l.product_description ?? "")} <span class="muted small">(${esc(l.product_code ?? "")})</span></td>
+      ${cur ? "" : `<td class="nowrap">FEI ${esc(l.manufacturer_fei)}</td>`}
+      <td class="nowrap">${esc(l.port_district ?? "")}</td>
+      <td>${esc(l.filer_name ?? "")}</td>
+      <td>${ieDecision(l.final_disposition)}${l.final_disposition_at ? `<div class="muted small">${fmtDate(String(l.final_disposition_at).slice(0, 10))}</div>` : ""}</td></tr>`;
+    const candCard = cands.length ? `<div class="card" id="ie-cands"><h2>Possible FEIs for this supplier <span class="muted small">(${cands.length})</span></h2>
+      <p class="help">FDA shipment records where the manufacturer name looks like this supplier but the FEI isn't on file. Nothing is added until you confirm. Confirmed FEIs show here in Import history (they aren't added to FDA monitoring).</p>
+      <div class="table-wrap"><table class="stack"><thead><tr><th>Name at FDA</th><th>FEI</th><th>Address</th><th>Shipment lines</th><th></th></tr></thead><tbody>
+      ${cands.map((c) => `<tr><td>${esc(c.fda_name ?? "")}</td><td class="nowrap"><a href="${fdaProfile(c.fei_number)}" target="_blank" rel="noopener">${esc(c.fei_number)} ↗</a></td>
+        <td>${esc([c.fda_address, c.fda_city, c.country].filter(Boolean).join(", "))}</td>
+        <td class="nowrap">${c.line_count}${c.first_arrival ? `<div class="muted small">${fmtDate(c.first_arrival)} – ${fmtDate(c.last_arrival)}</div>` : ""}</td>
+        <td class="nowrap">${canEdit() ? `<button data-iec="${esc(c.fei_number)}" data-ok="1" class="primary">Yes, it's them</button> <button data-iec="${esc(c.fei_number)}" data-ok="0">Not them</button>` : ""}</td></tr>`).join("")}
+      </tbody></table></div></div>` : "";
+    box.innerHTML = `${candCard}<div class="card" id="ie-card"><div class="card-head"><h2>Import history <span class="muted small">FDA entry records</span></h2></div>
+      <p class="help">Every shipment line FDA reviewed for this supplier's FEIs since October 2021, from FDA's monthly shipment files. That includes all importers, not only VICS. ${esc(coverage)} New months appear a few days after each month ends.</p>
+      ${nums.length ? tabs : `<p class="muted">No FEI on file for this supplier yet, so there's nothing to match. Confirm a possible FEI above, or add one on the Overview.</p>`}
+      ${nums.length ? `<p class="small"><strong>${shown.length} line${shown.length === 1 ? "" : "s"}</strong> in ${entries} entr${entries === 1 ? "y" : "ies"}${last ? ` · last arrival ${fmtDate(last)}` : ""}${refused ? ` · ${badge("critical", refused + " refused")}` : ""}</p>
+      ${shown.length ? `<div class="table-wrap"><table class="stack ih-table"><thead><tr><th>Arrival</th><th>Entry / line</th><th>Product</th>${cur ? "" : "<th>Facility</th>"}<th>Port</th><th>Broker</th><th>FDA decision</th></tr></thead><tbody>${shown.map(row).join("")}</tbody></table></div>
+      ${shown.length > IE_PAGE ? `<button type="button" class="ie-all">Show all ${shown.length}</button>` : ""}` : `<p class="muted">No shipments found for ${cur ? "this FEI" : "these FEIs"} in the months loaded so far.</p>`}` : ""}</div>`;
+    box.querySelector(".ie-all")?.addEventListener("click", (e) => { box.querySelectorAll(".ie-more").forEach((r) => r.classList.remove("hidden")); e.target.remove(); });
+    box.querySelectorAll("[data-iec]").forEach((b) => b.addEventListener("click", async () => {
+      const ok = b.dataset.ok === "1";
+      if (ok && !(await askChoice(`Add FEI ${b.dataset.iec} to ${s.name}'s import history?`, [["yes", "Yes, add it"], ["", "Cancel"]]))) return;
+      try { await q(sb.rpc("review_import_fei_candidate", { p_fei: Number(b.dataset.iec), p_supplier: s.id, p_accept: ok })); toast(ok ? "FEI added." : "Marked as not this supplier."); paintImportEntries(box, s, pick); }
+      catch (e) { toast("Couldn't save: " + (e.message ?? e), 6000); }
+    }));
+  } catch (e) { box.innerHTML = `<div class="card"><p class="muted">Couldn't load import history: ${esc(e.message ?? String(e))}</p></div>`; }
 }
 // FDA food facility registration card on the supplier Overview (Dec 8). The number is confidential at FDA, so it is a
 // record-keeping field and an in-app search key only; it is never sent to FDA searches.
