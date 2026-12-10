@@ -1324,3 +1324,19 @@ button.tcard:hover { border-color: #9CA3AF; box-shadow: 0 1px 4px rgba(0,0,0,.08
 .fac-pills { align-items: center; }
 .fac-pill.ih-pill { display: inline-flex; align-items: center; color: inherit; line-height: 1.2; }
 .fac-pill.ih-pill.on { color: #fff; }
+/* Facilities: table for all, detail card for one (Dec 10) */
+.fac-table-card { padding: 0; overflow: hidden; }
+.fac-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.fac-table th { text-align: left; font-weight: 600; font-size: 12px; color: var(--muted, #6B7280); padding: 10px 14px; border-bottom: 1px solid #E5E7EB; background: #F9FAFB; }
+.fac-table td { padding: 10px 14px; border-bottom: 1px solid #F1F5F9; vertical-align: top; }
+.fac-table tr.click { cursor: pointer; } .fac-table tr.click:hover td { background: #F9FAFB; }
+.fac-table-card .help { padding: 8px 14px 12px; margin: 0; }
+.fac-detail .fac-card-head { align-items: flex-start; }
+.fac-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 14px 0; }
+.fac-stat { border: 1px solid #E5E7EB; border-radius: 8px; padding: 8px 12px; }
+.fac-stat-l { font-size: 12px; color: var(--muted, #6B7280); }
+.fac-stat-v { font-weight: 600; margin-top: 2px; }
+.fac-addr { font-size: 14px; margin: 0 0 12px; }
+.fac-insp-t { width: 100%; border-collapse: collapse; font-size: 13px; }
+.fac-insp-t td { padding: 6px 8px 6px 0; border-top: 1px solid #F1F5F9; vertical-align: top; }
+@media (max-width: 760px) { .fac-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

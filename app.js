@@ -1865,7 +1865,7 @@ function healthCard(rows) {
 
 // Quiet refresh: every 2 hours (and when the tab comes back after a while) re-check sign-in, re-load the
 // current screen's data unless someone is typing, and offer a reload when a newer app version is published.
-const APP_VERSION = "2026.12.10-12";
+const APP_VERSION = "2026.12.10-13";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
@@ -4924,47 +4924,90 @@ function facilityBar(D, s, tab = "overview") {
 }
 
 function facilityPanel(D, s, sel) {
-  const fs = D.facOf(s.id).filter((f) => !sel || f.id === sel);
+  const all = D.facOf(s.id), fs = all.filter((f) => !sel || f.id === sel);
   if (!fs.length) return `<div class="card">${empty("Facility not found", "It may have been archived. Pick another facility above.")}</div>`;
-  return `<div class="fac-grid ${fs.length === 1 ? "one" : ""}">${fs.map((f) => facilityCard(f, D)).join("")}</div>`;
+  // Dec 10 (Marcus): one organized table for all facilities; one clean detail card for a single facility.
+  return sel || fs.length === 1 ? facilityCard(fs[0], D) : facilityTable(fs, D);
 }
 
-function facilityCard(f, D) {
-  const lock = f.fda_locked ? ` <span class="fac-lock" title="${esc(f.fda_source ?? "From FDA records")}">🔒 From FDA</span>` : "";
-  const place = [f.city, COUNTRY_NAME[f.country] ?? f.country].filter(Boolean).join(", ");
-  const addr = String(f.address ?? "").split(/\n+/).map((x) => x.trim()).filter(Boolean).join(", ");
-  // This plant's own inspections: stored FDA records whose FEI is this facility's FEI.
-  const insp = f.fei_number ? (D?.events ?? []).filter((e) => e.supplier_id === f.supplier_id && e.source === "inspection" && !e.match_rejected && (e.details?.FEINumber ? String(e.details.FEINumber) === String(f.fei_number) : String(D.sup?.[f.supplier_id]?.fei_number ?? "") === String(f.fei_number)))
-    .sort((a, b) => String(b.event_date ?? "").localeCompare(String(a.event_date ?? ""))) : [];
-  const tone = (c) => (/OAI/.test(c ?? "") ? "rp-bad" : /VAI/.test(c ?? "") ? "rp-warn" : "rp-ok");
-  return `<section class="card fac-card" data-fac-card="${esc(f.id)}">
-    <div class="fac-card-head"><h3>${esc(f.name)}${lock}</h3>${canEdit() ? `<button type="button" class="link" data-fac-edit="${esc(f.id)}">Edit</button>` : ""}</div>
-    <div class="fac-meta">${esc(place) || `<span class="muted">Location not entered</span>`}${f.fei_number ? ` · FEI <a href="https://datadashboard.fda.gov/oii/firmprofile.htm?FEIs=${esc(f.fei_number)}" target="_blank" rel="noopener">${esc(f.fei_number)} ↗</a>` : ` · <span class="muted">No FEI</span>`}</div>
-    ${addr ? `<div class="fac-addr muted">${esc(addr)}</div>` : ""}
-    ${f.notes ? `<div class="fac-notes">${esc(f.notes)}</div>` : ""}
-    <div class="fac-fda" data-fac-fda="${esc(f.fei_number ?? "")}">${f.fei_number ? `<span class="muted small">Checking FDA…</span>` : `<span class="muted small">No FEI, so there's no FDA inspection record to show.</span>`}</div>
-    ${insp.length ? `<div class="fac-insp"><div class="fac-insp-h">Inspections at this facility</div>
-      ${insp.map((e) => `<div class="fac-insp-row"><span class="fac-insp-d">${e.event_date ? fmtDate(e.event_date) : "—"}</span>
-        <span class="rp-pill ${tone(e.classification)}">${esc(clsLabel(e.classification))}</span>
-        <span class="fac-insp-s">${esc(e.summary ?? "")}</span>
-        ${e.url ? `<a href="${esc(e.url)}" target="_blank" rel="noopener">FDA ↗</a>` : ""}</div>`).join("")}</div>` : ""}
-    <!-- FFR status / renewal: hidden at Marcus's request (fields kept in the database) -->
+// FDA records stored for one facility FEI (inspections and refusals), newest first.
+function facEvents(D, f, source) {
+  if (!f.fei_number) return [];
+  return (D?.events ?? []).filter((e) => e.supplier_id === f.supplier_id && e.source === source && !e.match_rejected &&
+      (e.details?.FEINumber ? String(e.details.FEINumber) === String(f.fei_number) : String(D.sup?.[f.supplier_id]?.fei_number ?? "") === String(f.fei_number)))
+    .sort((a, b) => String(b.event_date ?? "").localeCompare(String(a.event_date ?? "")));
+}
+const facTone = (c) => (/OAI/.test(c ?? "") ? "rp-bad" : /VAI/.test(c ?? "") ? "rp-warn" : "rp-ok");
+const facPlace = (f) => [f.city, COUNTRY_NAME[f.country] ?? f.country].filter(Boolean).join(", ");
+const facFeiLink = (f) => f.fei_number ? `<a href="https://datadashboard.fda.gov/oii/firmprofile.htm?FEIs=${esc(f.fei_number)}" target="_blank" rel="noopener">${esc(f.fei_number)} ↗</a>` : `<span class="muted">No FEI</span>`;
+const facShip = (f) => f.fei_number ? `<span data-fac-ship="${esc(f.fei_number)}" class="muted">…</span>` : `<span class="muted">—</span>`;
+
+function facilityTable(fs, D) {
+  const rows = fs.map((f) => ({ f, insp: facEvents(D, f, "inspection"), ref: facEvents(D, f, "import_refusal") }))
+    .sort((a, b) => String(b.insp[0]?.event_date ?? "").localeCompare(String(a.insp[0]?.event_date ?? "")) || b.ref.length - a.ref.length || facPlace(a.f).localeCompare(facPlace(b.f)));
+  return `<section class="card fac-table-card">
+    <div class="table-wrap"><table class="fac-table">
+      <thead><tr><th>Facility</th><th>FEI</th><th>FDA inspections</th><th>Import refusals</th><th>Shipments (FDA)</th><th></th></tr></thead>
+      <tbody>${rows.map(({ f, insp, ref }) => `<tr class="click" data-fac-row="${esc(f.id)}" title="Open this facility">
+        <td><strong>${esc(facPlace(f) || "Location not entered")}</strong><div class="muted small">${esc(f.short_name || f.name)}${f.fda_locked ? ` · <span title="${esc(f.fda_source ?? "From FDA records")}">From FDA</span>` : ""}</div></td>
+        <td class="nowrap">${facFeiLink(f)}</td>
+        <td class="nowrap">${insp.length ? `${insp.length} · <span class="rp-pill ${facTone(insp[0].classification)}">${esc(String(insp[0].classification ?? "").match(/\b(OAI|VAI|NAI)\b/)?.[1] ?? "—")}</span> <span class="muted small">${fmtDate(insp[0].event_date)}</span>` : `<span class="muted">None</span>`}</td>
+        <td class="nowrap">${ref.length ? `<span class="rp-pill rp-bad">${ref.length}</span> <span class="muted small">last ${fmtDate(ref[0].event_date)}</span>` : `<span class="muted">None</span>`}</td>
+        <td class="nowrap">${facShip(f)}</td>
+        <td class="nowrap">${canEdit() ? `<button type="button" class="link" data-fac-edit="${esc(f.id)}">Edit</button>` : ""}</td></tr>`).join("")}</tbody>
+    </table></div>
+    <p class="help small">Inspections and refusals are FDA's records for each facility's FEI. Shipments are FDA import entry lines since Oct 2021. Click a facility for details.</p>
   </section>`;
 }
 
-// Live FDA summary for each card with an FEI (through the FDA cowboy; cached by the type-ahead's cache).
+function facilityCard(f, D) {
+  const addr = String(f.address ?? "").split(/\n+/).map((x) => x.trim()).filter(Boolean).join(", ");
+  const insp = facEvents(D, f, "inspection"), ref = facEvents(D, f, "import_refusal");
+  const stat = (label, val) => `<div class="fac-stat"><div class="fac-stat-l">${label}</div><div class="fac-stat-v">${val}</div></div>`;
+  return `<section class="card fac-card fac-detail" data-fac-card="${esc(f.id)}">
+    <div class="fac-card-head"><div><h3>${esc(facPlace(f) || f.name)}</h3>
+      <div class="muted small">${esc(f.name)}${f.fda_locked ? ` · <span class="fac-lock" title="${esc(f.fda_source ?? "From FDA records")}">From FDA</span>` : ""}</div></div>
+      ${canEdit() ? `<button type="button" class="link" data-fac-edit="${esc(f.id)}">Edit</button>` : ""}</div>
+    <div class="fac-stats">
+      ${stat("FEI", facFeiLink(f))}
+      ${stat("FDA inspections", insp.length ? `${insp.length} <span class="rp-pill ${facTone(insp[0].classification)}">${esc(String(insp[0].classification ?? "").match(/\b(OAI|VAI|NAI)\b/)?.[1] ?? "—")}</span>` : "None")}
+      ${stat("Import refusals", ref.length ? `<span class="rp-pill rp-bad">${ref.length}</span>` : "None")}
+      ${stat("Shipments (FDA)", facShip(f))}
+    </div>
+    ${addr ? `<div class="fac-addr"><span class="fac-stat-l">Address</span> ${esc(addr)}</div>` : ""}
+    ${f.notes ? `<div class="fac-notes">${esc(f.notes)}</div>` : ""}
+    ${insp.length ? `<div class="fac-insp"><div class="fac-insp-h">Inspection history</div>
+      <table class="fac-insp-t"><tbody>${insp.map((e) => `<tr><td class="nowrap">${e.event_date ? fmtDate(e.event_date) : "—"}</td>
+        <td class="nowrap"><span class="rp-pill ${facTone(e.classification)}">${esc(clsLabel(e.classification))}</span></td>
+        <td>${esc(String(e.summary ?? "").replace(/^Facility \/ manufacturer FEI \d+:\s*/, ""))}</td>
+        <td class="nowrap">${e.url ? `<a href="${esc(e.url)}" target="_blank" rel="noopener">FDA ↗</a>` : ""}</td></tr>`).join("")}</tbody></table></div>`
+      : f.fei_number ? `<p class="muted small">FDA has no inspection on record for this FEI.</p>` : `<p class="muted small">No FEI, so there's no FDA record to show.</p>`}
+  </section>`;
+}
+
+// Shipment counts for the facility table/card, from the FDA firm directory (one query for all FEIs on the page).
 async function paintFacilityFda() {
-  for (const box of $$("[data-fac-fda]")) {
-    const fei = box.dataset.facFda; if (!fei || box.dataset.done) continue;
-    box.dataset.done = "1";
-    const r = await taFda(fei, null);
-    if (!box.isConnected) continue;
-    const f = (r.firms ?? []).find((x) => String(x.fei) === String(fei));
-    box.innerHTML = r.error ? `<span class="ta-note ta-warn">FDA records ${r.error === "timeout" ? "took too long" : "aren't available right now"}. Try again later.</span>`
-      : f ? `${taFdaBadges(f)}${f.last_inspection ? `<span class="muted small">Last inspection ${fmtDate(f.last_inspection)}</span>` : ""}`
-      : `<span class="muted small">FDA has no inspection record for FEI ${esc(fei)}.</span>`;
+  const cells = $$("[data-fac-ship]").filter((c) => !c.dataset.done); if (!cells.length) return;
+  cells.forEach((c) => (c.dataset.done = "1"));
+  const feis = [...new Set(cells.map((c) => Number(c.dataset.facShip)))];
+  let rows = [];
+  try { rows = await q(sb.from("fda_firms").select("fei_number,lines_total,last_seen").in("fei_number", feis)); } catch { /* shown as unavailable */ }
+  const by = new Map(rows.map((r) => [String(r.fei_number), r]));
+  for (const c of cells) {
+    if (!c.isConnected) continue;
+    const r = by.get(c.dataset.facShip);
+    c.classList.remove("muted");
+    c.innerHTML = r ? `${r.lines_total} line${r.lines_total === 1 ? "" : "s"} <span class="muted small">last ${fmtDate(r.last_seen)}</span>` : `<span class="muted">None since Oct 2021</span>`;
   }
 }
+// Clicking a row in the facilities table opens that facility (same as picking it in the dropdown).
+document.addEventListener("click", (e) => {
+  if (e.target.closest("a, button")) return;
+  const row = e.target.closest?.("[data-fac-row]"); if (!row) return;
+  const dd = $("[data-fac-select]"); if (!dd) return;
+  dd.value = row.dataset.facRow; dd.dispatchEvent(new Event("change", { bubbles: true }));
+  dd.closest(".fac-bar")?.scrollIntoView({ behavior: "smooth", block: "start" });
+});
 
 // ----- Add / edit form -----
 /** Opens the inline "+ Add Facility" form (or the edit form for facility `f`) under the pill bar. */
