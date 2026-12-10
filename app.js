@@ -2,7 +2,6 @@
 // Static single-page app. Supabase Auth for sign-in; row-level security limits data to active staff,
 // editors/admins can change records, viewers read only. Nothing in this app deletes records.
 import { createClient } from "./supabase.js"; // official @supabase/supabase-js, bundled locally
-import { JSZip } from "./jszip.js";           // JSZip 3.10.1, bundled locally (inspection packets)
 
 // Invite and password-reset emails land here with "type=invite|recovery" in the address; remember it before sign-in clears it.
 let AUTH_TYPE = (/[#&?]type=(invite|recovery)/.exec(location.hash + location.search) || [])[1] || null;
@@ -341,7 +340,7 @@ function route() {
   const [path] = (location.hash || "#/").split("?");
   const parts = path.replace(/^#\/?/, "").split("/").filter(Boolean);
   const [page = "", id, sub] = parts;
-  const navKey = page === "vault" ? (id === "export" ? "vault/export" : "vault") : page === "admin" ? "admin/" + (id ?? "") : page;
+  const navKey = page === "admin" ? "admin/" + (id ?? "") : page;
   $$("[data-nav]").forEach((a) => a.classList.toggle("active", a.dataset.nav === navKey));
   document.body.dataset.page = page === "suppliers" && !id ? "suppliers-list" : page;
   openActiveGroup();
@@ -357,14 +356,13 @@ function route() {
     fsvp: () => (id === "compare" ? compareSuppliers() : fsvpMatrix()),
     command: commandCenter,
     program: programPage,
-    audit: mockAudit,
     voided: voidedPage,
     archived: archivedPage,
     suppliers: () => (id === "new" ? supplierNew() : id ? supplierWorkspace(id, sub ?? "overview") : homePage()), // All-suppliers page removed (Marcus, Dec 1)
     items: () => (id ? itemScreen(id) : itemsList()),
     onboard: onboardWizard,
     capas: () => (id === "new" ? capaNew() : id ? capaDetail(id) : capasList()),
-    vault: () => (id === "export" ? exportBuilder() : documentVault()),
+    vault: documentVault,
     calendar: calendarPage,
     greenlight: readinessPage,
     monitoring: monitoringPage,
@@ -477,10 +475,10 @@ async function supplierWorkspace(id, tab) {
       ${ffrCard(s)}
       <div class="card hidden" id="sup-details-card"><h2>Supplier details</h2>
         <form id="sup-form" class="form-grid">
-          <label>FSVP status<select name="fsvp_status">${opts(STATUSES.map((x) => [x, `${STATUS_LABEL[x]} — ${STATUS_HELP[x]}`]), s.fsvp_status)}</select><span class="hint">Sent to NetSuite nightly so purchasing sees it.</span></label>
+          <label>FSVP status<select name="fsvp_status">${opts(STATUSES.map((x) => [x, `${STATUS_LABEL[x]} — ${STATUS_HELP[x]}`]), s.fsvp_status)}</select></label>
           <label>What kind of supplier?<select name="supplier_type">${opts(Object.entries(SUPPLIER_TYPE), s.supplier_type ?? "unknown")}</select><span class="hint">FSVP covers the plant that makes the food. For traders, name the manufacturer on each item.</span></label>
           <label>Risk tier<select name="risk_level">${opts([["", "Not set"], ["low", "Low"], ["medium", "Medium"], ["high", "High"]], s.risk_level)}</select></label>
-          <label>FDA FEI<input name="fei_number" inputmode="numeric" value="${esc(s.fei_number ?? "")}"><span class="hint">Best entered in NetSuite; syncs nightly.</span></label>
+          <label>FDA FEI<input name="fei_number" inputmode="numeric" value="${esc(s.fei_number ?? "")}"></label>
           <label>DUNS<input name="duns" value="${esc(s.duns ?? "")}"></label>
           <label>Supplier contact name<input name="contact_name" value="${esc(s.contact_name ?? "")}"></label>
           <label>Supplier contact email<input type="email" name="contact_email" value="${esc(s.contact_email ?? "")}"><span class="hint">Used for one-click document requests.</span></label>
@@ -951,9 +949,9 @@ async function onboardWizard() {
     const ha = W.haNew ?? existingHA.find((h) => h.id === W.ha) ?? existingHA[0];
     const stepsBar = ["Supplier", "Item", "Hazard analysis", "Verification tasks", "Qualified individual review"].map((l, i) => `<span class="wstep ${i + 1 === W.step ? "current" : i + 1 < W.step ? "done" : ""}"><b>${i + 1 < W.step ? "✓" : i + 1}</b>${l}</span>`).join("");
     let bodyHtml = "";
-    if (W.step === 1) bodyHtml = `<h2>1. Which supplier?</h2><p class="help">Suppliers come from NetSuite. Pick the one you're onboarding.</p>
+    if (W.step === 1) bodyHtml = `<h2>1. Which supplier?</h2><p class="help">Pick the supplier you're onboarding.</p>
       <label>Supplier<select id="w-sup" required>${opts([["", "— choose —"], ...D.suppliers.filter((x) => x.fsvp_status !== "not_required").map((x) => [x.id, `${x.name} (${x.country ?? ""})${multiCo() && !CO ? " — " + coLabel(x.company_id) : ""}`])], W.sid)}</select></label>
-      <p class="muted small">Not in the list? Add the vendor in NetSuite; it appears here after the nightly sync.</p>`;
+      <p class="muted small">Not in the list? Add it with + Add supplier first.</p>`;
     if (W.step === 2) bodyHtml = `<h2>2. Which item do you buy from ${esc(s.name)}?</h2>
       <label>Existing item<select id="w-item">${opts([["", "— choose, or create a new one below —"], ...D.items.filter((i) => !i.archived_at && i.company_id === s.company_id).map((i) => [i.id, `${i.code} · ${i.name} (${ITEM_TYPE[i.item_type]})`])], W.itemId)}</select></label>${multiCo() ? `<p class="muted small">Showing ${esc(coName(s.company_id))} items — ${esc(s.name)} is set up under that company.</p>` : ""}
       <details ${W.newItem ? "open" : ""}><summary><strong>Or create a new item</strong></summary><div class="form-grid" id="w-newitem" style="margin-top:12px">${itemFields(W.newItem ?? {})}</div></details>
@@ -1207,131 +1205,6 @@ async function capaDetail(id) {
   });
 }
 
-async function exportBuilder() {
-  if (multiCo() && !CO) { view.innerHTML = head("Inspection Export Builder", "FDA asks each importer for its own records, so a packet covers one company.") + pickCompanyFirst("An FDA records packet"); return; }
-  const D = await loadAll();
-  const P = qs();
-  view.innerHTML = `${head("Inspection Export Builder", "Build the FSVP records packet FDA asks for: pick the scope, run the readiness check, then export a ZIP with an index and every evidence file.")}
-    <div class="vault">
-      <form id="vx" class="card filters"><h2>Scope</h2>
-        <label>Supplier<select name="supplier">${opts([["", "All suppliers"], ...D.suppliers.filter((s) => s.fsvp_status !== "not_required").map((s) => [s.id, s.name])], P.get("supplier"))}</select></label>
-        <label>Finished SKU / item<select name="item">${opts([["", "All items"], ...D.items.filter((i) => !i.archived_at).sort((a, b) => (a.item_type === "finished_sku" ? -1 : 1) - (b.item_type === "finished_sku" ? -1 : 1)).map((i) => [i.id, `${i.code} · ${i.name} (${ITEM_TYPE[i.item_type]})`])], P.get("item"))}</select></label>
-        <div class="two"><label>Verification window from<input type="date" name="from" value="${addYears(-3)}"></label><label>to<input type="date" name="to" value="${today()}"></label></div>
-        <label class="check"><input type="checkbox" name="gapsOnly" value="1"> Expiring / missing items only</label>
-        <button class="primary" type="submit">Run readiness check</button>
-      </form>
-      <div id="vx-out"><div class="card">${empty("Choose a scope", "Then run the readiness check to see gaps before you export.")}</div></div>
-    </div>`;
-  const run = () => {
-    const f = formData($("#vx"));
-    const R = buildScope(D, f);
-    $("#vx-out").innerHTML = `<div class="card"><h2>Readiness check</h2>
-      <p class="help">${plural(R.sups.length, "supplier")} · ${plural(R.links.length, "item link")} · ${plural(R.docs.length, "document")} in scope.</p>
-      <ul class="checks">${R.checks.map((c) => `<li class="${c.items.length ? "bad" : "ok"}"><span>${c.items.length ? "⚠" : "✓"}</span><div><strong>${esc(c.label)}</strong>${c.items.length ? ` — ${c.items.length}<details><summary>Show</summary><ul>${c.items.map((x) => `<li>${x}</li>`).join("")}</ul></details>` : ""}</div></li>`).join("")}</ul>
-      <p class="muted">${R.gapCount ? `${plural(R.gapCount, "gap")} found. You can still export what's on file; the gaps are listed on the packet's first page.` : "No gaps found. The packet is ready."}</p>
-      <div class="actions"><button class="primary" id="vx-zip">Export ZIP packet</button><button id="vx-preview">Preview index</button></div></div><div id="vx-index"></div>`;
-    $("#vx-preview").addEventListener("click", () => { $("#vx-index").innerHTML = `<div class="card"><div class="actions no-print"><button id="vx-print">Print / Save as PDF</button></div><article class="export">${indexHtml(D, R)}</article></div>`; $("#vx-print").addEventListener("click", () => window.print()); $("#vx-index").scrollIntoView(); });
-    $("#vx-zip").addEventListener("click", () => exportZip(D, R, f));
-  };
-  $("#vx").addEventListener("submit", (e) => { e.preventDefault(); run(); });
-  if (P.get("supplier") || P.get("item")) run();
-}
-
-function buildScope(D, f) {
-  const inWin = (d) => !d || ((!f.from || d >= f.from) && (!f.to || d <= f.to));
-  let links = D.links.filter((l) => l.link_status !== "archived" && (!f.supplier || l.supplier_id === f.supplier) && (!f.item || l.item_id === f.item));
-  let sups = D.suppliers.filter((s) => s.fsvp_status !== "not_required" && (f.supplier ? s.id === f.supplier : f.item ? links.some((l) => l.supplier_id === s.id) : true));
-  const sIds = new Set(sups.map((s) => s.id)), lIds = new Set(links.map((l) => l.id));
-  const inScope = (r) => sIds.has(r.supplier_id) && (!f.item || !r.food_id || lIds.has(r.food_id) || r.item_id === f.item);
-  const evals = D.evals.filter((e) => inScope(e) && inWin(e.evaluation_date));
-  const verifs = D.verifs.filter((v) => inScope(v) && v.status === "done" && inWin(v.activity_date));
-  const hazards = D.hazards.filter((h) => (f.item ? h.item_id === f.item : sIds.has(h.supplier_id) || links.some((l) => l.item_id === h.item_id)));
-  const itemIds = new Set(links.map((l) => l.item_id).concat(f.item ? [f.item] : []));
-  const docs = D.docs.filter((d) => d.doc_status === "current" && (inScope(d) || (!d.supplier_id && d.item_id && itemIds.has(d.item_id) && (f.item || f.supplier))));
-  const cas = D.cas.filter((c) => inScope(c));
-  const assur = D.assur.filter((a) => inScope(a));
-  const events = D.events.filter((e) => sIds.has(e.supplier_id) && !e.match_rejected);
-  const fname = (d) => d.file_path.split("/").pop().replace(/^\d+-/, "");
-  const sname = (id) => esc(D.sup[id]?.name ?? "");
-  const checks = [
-    { label: "Foreign-language documents without an English translation", items: docs.filter((d) => !d.translation_of && !d.has_english_translation).map((d) => `${sname(d.supplier_id)}: ${esc(fname(d))} (${esc(d.language)})`) },
-    { label: "Expired certificates or documents", items: docs.filter((d) => d.expires_on && daysUntil(d.expires_on) < 0).map((d) => `${sname(d.supplier_id)}: ${esc(fname(d))} expired ${fmtDate(d.expires_on)}`) },
-    { label: "Unsigned evaluations", items: evals.filter((e) => !e.signed_at).map((e) => `${sname(e.supplier_id)}: ${fmtDate(e.evaluation_date)} · ${esc(D.linkById(e.food_id))}`) },
-    { label: "Items with no hazard analysis", items: links.filter((l) => !D.hazards.some((h) => h.item_id === l.item_id || h.food_id === l.id)).map((l) => `${sname(l.supplier_id)}: ${esc(D.linkName(l))}`) },
-    { label: "Hazard analyses not reviewed by a qualified individual", items: hazards.filter((h) => !h.reviewed_at).map((h) => `${esc(h.product ?? "")} · ${fmtDate(h.analysis_date)}`) },
-    { label: "Items never evaluated, or evaluation overdue", items: links.filter((l) => !l.next_evaluation_due || daysUntil(l.next_evaluation_due) < 0).map((l) => `${sname(l.supplier_id)}: ${esc(D.linkName(l))}`) },
-    { label: "Overdue verifications / audits", items: D.due.filter((d) => sIds.has(d.supplier_id) && ["audit_due", "verification_due"].includes(d.kind) && daysUntil(d.due_on) < 0).map((d) => `${esc(d.supplier_name)}: ${esc(d.item)} (${fmtDate(d.due_on)})`) },
-    { label: "Supplier uploads not yet reviewed by QA", items: docs.filter((d) => d.review_status === "pending_review").map((d) => `${sname(d.supplier_id)}: ${esc(fname(d))}`) },
-    { label: "Documents not linked to an item", items: docs.filter((d) => !d.food_id && !d.item_id).map((d) => `${sname(d.supplier_id)}: ${esc(fname(d))}`) },
-    { label: "Suppliers with no FEI number", items: sups.filter((s) => !s.fei_number).map((s) => esc(s.name)) },
-    { label: "Items with no FSVP pathway recorded", items: links.filter((l) => !l.fsvp_pathway).map((l) => `${sname(l.supplier_id)}: ${esc(D.linkName(l))}`) },
-    { label: "Exempt or special pathways with no written basis", items: links.filter((l) => l.fsvp_pathway && l.fsvp_pathway !== "full" && !l.pathway_reason).map((l) => `${sname(l.supplier_id)}: ${esc(D.linkName(l))} (${esc(PATHWAY_SHORT[l.fsvp_pathway])})`) },
-    { label: "Traders with no manufacturer named", items: links.filter((l) => D.sup[l.supplier_id]?.supplier_type === "trader" && !l.manufacturer_name).map((l) => `${sname(l.supplier_id)}: ${esc(D.linkName(l))}`) },
-  ];
-  const gapCount = checks.reduce((n, c) => n + c.items.length, 0);
-  if (f.gapsOnly) {
-    const gapSup = new Set([...docs.filter((d) => !d.has_english_translation || (d.expires_on && daysUntil(d.expires_on) <= 30)).map((d) => d.supplier_id), ...links.filter((l) => !l.next_evaluation_due || daysUntil(l.next_evaluation_due) <= 30).map((l) => l.supplier_id), ...D.due.filter((d) => daysUntil(d.due_on) <= 30).map((d) => d.supplier_id)]);
-    sups = sups.filter((s) => gapSup.has(s.id));
-  }
-  return { f, sups, links, evals, verifs, hazards, docs: docs.filter((d) => !f.gapsOnly || sups.some((s) => s.id === d.supplier_id)), cas, assur, events, checks, gapCount, fname };
-}
-
-function indexHtml(D, R) {
-  const table = (h, rows) => rows.length ? `<table><thead><tr>${h.map((x) => `<th>${x}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table>` : `<p class="muted">None on file.</p>`;
-  const qn = (id) => esc(D.qi[id]?.full_name ?? "");
-  return `<h1>FSVP records packet — ${esc(coName(coForNew()) || "Importer")}</h1>${(() => { const c = COMPANIES.find((x) => x.id === coForNew()); return c && (c.fda_importer_fei || c.duns || c.address) ? `<p><strong>Importer:</strong> ${esc([c.name, c.address, c.fda_importer_fei && "FEI " + c.fda_importer_fei, c.duns && "DUNS " + c.duns].filter(Boolean).join(" · "))}</p>` : ""; })()}
-    <p><strong>Prepared:</strong> ${fmtDateTime(new Date().toISOString())} by ${esc(me.email)} · <strong>Scope:</strong> ${esc(R.f.supplier ? D.sup[R.f.supplier]?.name : "All suppliers")}${R.f.item ? " · " + esc(D.item[R.f.item]?.code + " " + D.item[R.f.item]?.name) : ""} · verification window ${fmtDate(R.f.from)} – ${fmtDate(R.f.to)}</p>
-    <h2>Readiness check</h2><ul>${R.checks.map((c) => `<li>${c.items.length ? "⚠" : "✓"} ${esc(c.label)}${c.items.length ? `: ${c.items.length}` : ""}</li>`).join("")}</ul>
-    ${R.sups.map((s) => {
-      const L = R.links.filter((l) => l.supplier_id === s.id);
-      const by = (arr) => arr.filter((r) => r.supplier_id === s.id);
-      return `<section class="exp-sup"><h2>${esc(s.name)}</h2>
-        ${table(["Country", "FEI", "DUNS", "NetSuite vendor", "Supplier type", "FSVP status", "Risk tier", "Next reevaluation"], [[esc(s.country ?? ""), esc(s.fei_number ?? "—"), esc(s.duns ?? "—"), esc(s.netsuite_vendor_id ?? ""), esc(SUPPLIER_TYPE[s.supplier_type] ?? ""), esc(STATUS_LABEL[s.fsvp_status]), esc(s.risk_level ?? "—"), fmtDate(s.next_evaluation_due)]])}
-        <h3>Items</h3>${table(["Item", "Type", "FSVP pathway", "Manufacturer", "Status", "SAHCODHA", "Controlled by", "Audit alternative"], L.map((l) => [esc(D.linkName(l)), esc(ITEM_TYPE[D.item[l.item_id]?.item_type] ?? ""), esc(l.fsvp_pathway ? PATHWAY_SHORT[l.fsvp_pathway] + (l.pathway_section ? " (" + l.pathway_section + ")" : "") + (l.pathway_reason ? ": " + l.pathway_reason : "") : "Not recorded"), esc(l.manufacturer_name ? [l.manufacturer_name, l.manufacturer_country, l.manufacturer_fei && "FEI " + l.manufacturer_fei].filter(Boolean).join(", ") : (s.supplier_type === "manufacturer" ? "Supplier itself" : "—")), esc(LINK_STATUS[l.link_status]), l.sahcodha ? "Yes" : "No", esc(CONTROLLED_BY[l.controlled_by] ?? "—"), esc(l.audit_alternative ?? "—")]))}
-        <h3>Hazard analyses (21 CFR 1.504)</h3>${table(["Item", "Date", "Biological", "Chemical", "Physical", "Controlled by", "Prepared", "Reviewed"], R.hazards.filter((h) => L.some((l) => l.item_id === h.item_id || l.id === h.food_id)).map((h) => [esc(h.product ?? ""), fmtDate(h.analysis_date), esc(h.biological_hazards ?? ""), esc(h.chemical_hazards ?? ""), esc(h.physical_hazards ?? ""), esc(CONTROLLED_BY[h.controlled_by] ?? ""), esc(h.prepared_by ?? ""), h.reviewed_at ? `${qn(h.reviewed_by_qi)} ${fmtDate(h.reviewed_at)}` : "Not reviewed"]))}
-        <h3>Evaluations (21 CFR 1.505)</h3>${table(["Date", "Item", "Result", "Signed by", "Next due", "Summary"], by(R.evals).map((e) => [fmtDate(e.evaluation_date), esc(D.linkById(e.food_id)), esc(e.conclusion ?? ""), e.signed_at ? `${esc(e.signature_name ?? "")} ${fmtDateTime(e.signed_at)}` : "UNSIGNED", fmtDate(e.next_due_date), esc([e.hazards_identified, e.controls_applied, e.compliance_history_review, e.verification_activity].filter(Boolean).join(" | "))]))}
-        <h3>Verification activities (21 CFR 1.506)</h3>${table(["Date", "Activity", "Item", "Performed by", "QI", "Result", "Notes"], by(R.verifs).map((v) => [fmtDate(v.activity_date), esc(ACTIVITY[v.activity_type] ?? ""), esc(D.linkById(v.food_id)), esc(v.performed_by ?? ""), qn(v.qi_id), esc(v.result ?? ""), esc(v.notes ?? "")]))}
-        <h3>Corrective actions (21 CFR 1.508)</h3>${table(["Opened", "Source", "Issue", "Containment", "Root cause", "Action", "Status", "Effective?"], by(R.cas).map((c) => [fmtDate(c.opened_on), esc(SOURCE[c.source_type] ?? ""), esc(c.issue), esc(c.containment ?? ""), esc(c.root_cause ?? ""), esc(c.action_taken ?? ""), esc(CAPA_STATUS[c.status]), c.effectiveness_verified == null ? "—" : c.effectiveness_verified ? "Yes" : "No"]))}
-        <h3>Customer assurances (21 CFR 1.507)</h3>${table(["Customer", "Item", "Hazard", "Received", "Valid until"], by(R.assur).map((a) => [esc(a.customer_name), esc(D.linkById(a.food_id)), esc(a.hazards ?? ""), fmtDate(a.assurance_received_on), fmtDate(a.valid_until)]))}
-        <h3>FDA compliance records</h3>${table(["Date", "Type", "Classification", "FDA ID", "Summary"], by(R.events).map((e) => [fmtDate(e.event_date), esc(e.source.replace(/_/g, " ")), esc(e.classification ?? ""), esc(e.external_id), esc(e.summary ?? "")]))}
-        <h3>Evidence files</h3>${table(["File in packet", "Type", "Item", "Ref no.", "Language", "English?", "Expires", "Version"], by(R.docs).map((d) => [`files/${esc(s.name.replace(/[^\w]+/g, "_"))}/${esc(R.fname(d))}`, esc(d.doc_type), esc(D.linkById(d.food_id)), esc(d.reference_no ?? ""), esc(d.language), d.has_english_translation ? "Yes" : "MISSING", fmtDate(d.expires_on), "v" + d.version_number]))}
-      </section>`;
-    }).join("")}
-    ${R.docs.some((d) => !d.supplier_id) ? `<section><h2>Internal documents (specs, labels)</h2>${table(["File in packet", "Type", "Item", "Ref no.", "Expires"], R.docs.filter((d) => !d.supplier_id).map((d) => [`files/Internal/${esc(R.fname(d))}`, esc(d.doc_type), esc(D.item[d.item_id]?.code ?? ""), esc(d.reference_no ?? ""), fmtDate(d.expires_on)]))}</section>` : ""}
-    <h2>Qualified individuals (21 CFR 1.503)</h2>${table(["Name", "Role", "Training", "Date", "Languages"], D.qis.map((x) => [esc(x.full_name), esc(x.role ?? ""), esc(x.training ?? ""), fmtDate(x.training_date), esc(x.languages ?? "")]))}`;
-}
-
-async function exportZip(D, R, f) {
-  const btn = $("#vx-zip"); btn.disabled = true;
-  toast("Building the packet… downloading evidence files.", 60000);
-  const zip = new JSZip();
-  const css = `body{font:13px/1.4 system-ui,sans-serif;margin:24px}table{border-collapse:collapse;width:100%;margin:6px 0 14px}th,td{border:1px solid #ccc;padding:4px 6px;text-align:left;vertical-align:top}h2{border-bottom:2px solid #000;margin-top:24px}`;
-  zip.file("index.html", `<!DOCTYPE html><html><head><meta charset="utf-8"><title>FSVP records packet</title><style>${css}</style></head><body>${indexHtml(D, R)}</body></html>`);
-  const csvRows = [["supplier", "record_type", "date", "item", "detail", "file"]];
-  const add = (s, t, d, i, x, file = "") => csvRows.push([s, t, d ?? "", i ?? "", x ?? "", file]);
-  for (const e of R.evals) add(D.sup[e.supplier_id]?.name, "evaluation", e.evaluation_date, D.linkById(e.food_id), `${e.conclusion}${e.signed_at ? " signed " + e.signature_name : " UNSIGNED"}`);
-  for (const v of R.verifs) add(D.sup[v.supplier_id]?.name, "verification", v.activity_date, D.linkById(v.food_id), `${v.activity_type} ${v.result ?? ""}`);
-  for (const c of R.cas) add(D.sup[c.supplier_id]?.name, "capa", c.opened_on, D.linkById(c.food_id), `${c.status}: ${c.issue}`);
-  let fetched = 0, failed = [];
-  for (const d of R.docs) {
-    const folder = `files/${(D.sup[d.supplier_id]?.name ?? "Internal").replace(/[^\w]+/g, "_")}/`;
-    add(D.sup[d.supplier_id]?.name, "document", d.uploaded_at?.slice(0, 10), D.linkById(d.food_id), `${d.doc_type} (${d.language})`, folder + R.fname(d));
-    try {
-      const { data, error } = await sb.storage.from("fsvp-documents").download(d.file_path);
-      if (error) throw error;
-      zip.file(folder + R.fname(d), data); fetched++;
-    } catch { failed.push(R.fname(d)); }
-  }
-  zip.file("index.csv", csvRows.map((r) => r.map((c) => `"${String(c ?? "").replace(/"/g, '""')}"`).join(",")).join("\r\n"));
-  if (failed.length) zip.file("MISSING_FILES.txt", "These files could not be downloaded:\r\n" + failed.join("\r\n"));
-  const blob = await zip.generateAsync({ type: "blob" });
-  const name = `FSVP_packet_${(coLabel(coForNew()) ? coLabel(coForNew()) + "_" : "")}${(f.supplier ? D.sup[f.supplier]?.name : "all").replace(/[^\w]+/g, "_")}_${today()}.zip`;
-  await q(sb.from("audit_trail_events").insert({ actor: me.email.toLowerCase(), table_name: "export_packet", action: "export_packet", company_id: coForNew(),
-    details: { file: name, scope: f, suppliers: R.sups.length, documents: fetched, missing_files: failed.length, gaps: Object.fromEntries(R.checks.map((c) => [c.label, c.items.length])) } }));
-  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove();
-  btn.disabled = false;
-  toast(`Packet ready: ${fetched} file(s)${failed.length ? `, ${failed.length} couldn't be fetched (listed in the ZIP)` : ""}. Logged in the audit trail.`, 7000);
-}
 // ---------- Qualified individuals ----------
 async function team() {
   const qis = await q(sb.from("qualified_individuals").select("*").order("full_name"));
@@ -1499,9 +1372,8 @@ async function adminImport() {
 // ---------- Admin: system ----------
 async function adminSystem() {
   if (adminOnly()) return;
-  const [fda, nsr, health] = await Promise.all([
+  const [fda, health] = await Promise.all([
     q(sb.from("monitor_runs").select("*").order("started_at", { ascending: false }).limit(15)),
-    q(sb.from("netsuite_sync_runs").select("*").order("started_at", { ascending: false }).limit(15)),
     latestHealth(),
   ]);
   const errs = (e) => (e ?? []).map((x) => esc(x.note ?? `${x.supplier ?? x.vendor ?? ""} ${x.step ?? x.source ?? ""}: ${x.error ?? ""}`)).join("<br>");
@@ -1509,10 +1381,6 @@ async function adminSystem() {
     ${healthCard(health)}
     <div class="card"><div class="card-head"><h2>FDA checks</h2><button id="run-fda" class="primary">Run FDA check now</button></div><p class="help">Every day at 6:17 AM ET.</p>
       <table class="stack"><thead><tr><th>When</th><th>Result</th><th>Suppliers</th><th>New records</th><th>Notes</th></tr></thead><tbody>${fda.map((r) => `<tr><td>${fmtDateTime(r.started_at)}</td><td>${badge(r.status ?? "muted", r.status ?? "running")}</td><td>${r.suppliers_checked ?? "—"}</td><td>${r.new_events ?? "—"}</td><td class="muted small">${errs(r.errors)}</td></tr>`).join("")}</tbody></table></div>
-    <div class="card"><div class="card-head"><h2>NetSuite sync</h2><div class="actions"><button id="ns-preview" class="secondary">Preview (changes nothing)</button><button id="ns-run">Run sync now</button></div></div>
-      <p class="help">Nightly at 5:43 AM ET: adds new foreign vendors and FEIs, and sends FSVP status to NetSuite (Conditional shows as "Watch" there until a matching list value is added). Never deletes anything.</p>
-      <pre id="ns-out" class="hidden"></pre>
-      ${nsr.length ? `<table class="stack"><thead><tr><th>When</th><th>Result</th><th>Vendors</th><th>Added</th><th>Updated</th><th>Statuses sent</th><th>Notes</th></tr></thead><tbody>${nsr.map((r) => `<tr><td>${fmtDateTime(r.started_at)}</td><td>${badge(r.status ?? "muted", r.status ?? "running")}</td><td>${r.vendors_seen ?? "—"}</td><td>${r.suppliers_added ?? "—"}</td><td>${r.suppliers_updated ?? "—"}</td><td>${r.statuses_pushed ?? "—"}</td><td class="muted small">${errs(r.errors)}</td></tr>`).join("")}</tbody></table>` : empty("No syncs yet", "NetSuite needs to be connected first.")}</div>
     <div class="card"><h2>Reminders</h2><p>Every Monday the app creates reminders: 90 days before a 3-year re-evaluation, 60 days before a document or customer assurance expires or a verification/audit is due, and 7 days before a CAPA is due.</p></div>
     <div class="card"><h2>Security checklist</h2><ul>
       <li>Public sign-ups turned off in Supabase (Authentication → Sign In / Providers).</li>
@@ -1526,15 +1394,6 @@ async function adminSystem() {
     if (error) { e.target.disabled = false; return toast("Health check failed to run: " + error.message, 7000); }
     toast(`Health check: ${HEALTH_LABEL[data?.status] ?? data?.status}.`); route();
   });
-  const ns = async (dry) => {
-    const out = $("#ns-out"); out.classList.remove("hidden"); out.textContent = "Working…";
-    const { data, error } = await sb.functions.invoke("netsuite-sync", { body: { dry_run: dry } });
-    let msg = data;
-    if (error) { try { msg = await error.context.json(); } catch { msg = { error: error.message }; } }
-    out.textContent = JSON.stringify(msg, null, 2);
-  };
-  $("#ns-preview").addEventListener("click", () => ns(true));
-  $("#ns-run").addEventListener("click", async () => { if (await askYes("Run the NetSuite sync now? It adds or updates suppliers here and updates FSVP Status in NetSuite. Nothing is deleted.")) ns(false); });
 }
 
 // On phones, tables marked .stack show each cell with its column name.
@@ -1703,7 +1562,7 @@ async function documentVault() {
   const P = qs();
   const fname = (d) => d.file_path.split("/").pop().replace(/^\d+-/, "");
   const focus = P.get("doc");
-  view.innerHTML = `${head("Documents", "Every certificate, report, COA, spec and label in one place.", linkBtn("#/vault/export", "Inspection Export", "secondary") + (canEdit() ? linkBtn("#/vault?upload=1", "+ Upload", "primary") : ""))}
+  view.innerHTML = `${head("Documents", "Every certificate, report, COA, spec and label in one place.", (canEdit() ? linkBtn("#/vault?upload=1", "+ Upload", "primary") : ""))}
     ${P.get("upload") && canEdit() ? `<div class="card"><h2>Upload a document</h2><form id="vu-form" class="form-grid">
       <label>File<input type="file" name="file" required></label>
       <label>Type<select name="doc_type">${opts([...DOC_TYPES, ...INTERNAL_DOC_TYPES].map((t) => [t, t]))}</select></label>
@@ -2006,7 +1865,7 @@ function healthCard(rows) {
 
 // Quiet refresh: every 2 hours (and when the tab comes back after a while) re-check sign-in, re-load the
 // current screen's data unless someone is typing, and offer a reload when a newer app version is published.
-const APP_VERSION = "2026.12.10-9";
+const APP_VERSION = "2026.12.10-10";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
@@ -2093,12 +1952,12 @@ async function adminCompanies() {
   view.innerHTML = `${head("Companies", "Each company (NetSuite subsidiary) keeps its own FSVP records. Admins see every company; other staff only see the companies you give them under Users & access.")}
     <div class="card"><table class="stack"><thead><tr><th>Company</th><th>NetSuite subsidiary</th><th>Importer FEI / DUNS</th><th>Suppliers</th><th>Staff assigned</th><th>Status</th><th></th></tr></thead><tbody>
     ${cos.map((c) => `<tr><td><strong>${esc(c.name)}</strong>${c.short_name ? `<div class="muted small">Short name: ${esc(c.short_name)}</div>` : ""}${c.address ? `<div class="muted small">${esc(c.address)}</div>` : ""}</td>
-      <td>${c.netsuite_subsidiary_id ? esc(c.netsuite_subsidiary_id) : `<span class="muted">Linked on next NetSuite sync</span>`}</td>
+      <td>${c.netsuite_subsidiary_id ? esc(c.netsuite_subsidiary_id) : `<span class="muted">—</span>`}</td>
       <td>${esc([c.fda_importer_fei && "FEI " + c.fda_importer_fei, c.duns && "DUNS " + c.duns].filter(Boolean).join(" · ") || "—")}</td>
       <td>${nSup(c.id)}</td><td class="small">${esc(people(c.id).join(", ") || "Admins only")}</td>
       <td>${c.active ? badge("ok", "Active") : badge("muted", "Inactive")}</td>
       <td><button data-edit-co="${c.id}">Edit</button></td></tr>`).join("")}</tbody></table>
-      <p class="muted small">New NetSuite subsidiaries that have foreign vendors are added here automatically by the nightly sync. Companies are never deleted — mark one inactive instead; its records stay on file.</p></div>
+      <p class="muted small">Companies are never deleted — mark one inactive instead; its records stay on file.</p></div>
     <div class="card" id="co-form-card"><h2 id="co-form-title">Add a company</h2>
       <form id="co-form" class="form-grid">
         <input type="hidden" name="id">
@@ -2283,7 +2142,6 @@ function renderSupplierTabs(id, tab, openCAs = 0) {
   const here = (re) => re.test(path) ? "active" : "";
   sub.dataset.sid = id;
   sub.innerHTML = SUP_TABS.map(([k, l]) => `<a href="#/suppliers/${id}/${k}" class="sub ${k === tab ? "active" : ""}">${l}${k === "capas" && openCAs ? ` <span class="pill">${openCAs}</span>` : ""}</a>`).join("")
-    + `<a href="#/vault/export?supplier=${id}" class="sub ${here(/^#\/vault\/export$/)}">Inspection packet</a>`
     + (canEdit() ? `<a href="#/onboard?supplier=${id}" class="sub ${here(/^#\/onboard$/)}">Link an item</a>` : "");
 }
 // ---------- FDA scorecard (one glance at everything FDA has on a supplier) ----------
@@ -2388,7 +2246,7 @@ function wireScorecard(D, s, done) {
   $$("[data-use-fei]").forEach((b) => b.addEventListener("click", async () => {
     if (!(await askYes(`Use FEI ${b.dataset.useFei} (${b.dataset.feiName}) for ${s.name}? The daily FDA check will then pull its inspections, 483s, warning letters and refusals.`))) return;
     await q(sb.from("suppliers").update({ fei_number: Number(b.dataset.useFei) }).eq("id", s.id));
-    done("FEI saved. Also enter it in NetSuite so the nightly sync keeps it.");
+    done("FEI saved.");
   }));
 }
 
@@ -2429,7 +2287,7 @@ function openAddSupplier(prefill = {}) {
   m.className = "modal sn-modal";
   m.innerHTML = `<div class="card modal-card sn-card" role="dialog" aria-modal="true" aria-labelledby="sn-title">
     <div class="sn-top"><h2 id="sn-title">Search supplier</h2><button type="button" class="sn-x" aria-label="Close">✕</button></div>
-    <p class="muted small sn-help">For a foreign supplier that isn't in NetSuite. NetSuite suppliers appear on their own after the nightly sync, so don't add those here.</p>
+    <p class="muted small sn-help">For a foreign supplier that isn't in Vettly yet. Search first so you don't add it twice.</p>
     <form id="sn-form" class="form-grid">
       ${act.length > 1 ? `<label>Company<select name="company_id" required>${opts([["", "— choose —"], ...act.map((c) => [c.id, c.name])], CO ?? "")}</select></label>` : ""}
       <label class="wide">Supplier name<input name="name" required placeholder="Start typing to search the app and FDA records"></label>
@@ -2704,7 +2562,6 @@ const pairCoas = (D, l) => D.coas.filter((c) => c.food_id === l.id);
 const itemSpecs = (D, itemId) => D.specs.filter((s) => s.item_id === itemId && s.active);
 const sahSupplier = (l) => l.sahcodha && (l.controlled_by ?? "supplier") === "supplier";
 const needsJustification = (l, method = l.verification_method, freq = l.verification_frequency) => sahSupplier(l) && method && (method !== "onsite_audit" || (FREQ_MONTHS[freq] ?? l.verification_frequency_months ?? 12) > 12);
-const lastSignedEval = (D, l) => D.evals.filter((e) => e.food_id === l.id && e.signed_at).sort((a, b) => b.signed_at.localeCompare(a.signed_at))[0];
 async function wireImportHistory(sid) {
   const box = $("#ih-ships"); if (!box) return;
   try {
@@ -3918,51 +3775,6 @@ Questions: ${me.email}`;
   $("#bk-close", d).addEventListener("click", () => d.remove());
 }
 
-// ---------- Mock FDA audit: walk the rule the way an investigator would ----------
-async function mockAudit() {
-  const D = await loadFsvp();
-  const F = [];
-  const add = (sec, sev, what, pair, tab) => F.push({ sec, sev, what, pair, tab });
-  const qis = D.qis.filter((x) => x.active);
-  if (!qis.length) add("1.503", "critical", "No Qualified Individual on file");
-  for (const x of qis) { if (!x.email) add("1.503", "minor", `${x.full_name}: no sign-in email — can't sign in the app`); if (x.credential_expires && daysUntil(x.credential_expires) < 0) add("1.503", "major", `${x.full_name}: credential re-check overdue`); if (!x.language_verified) add("1.503", "minor", `${x.full_name}: language ability not verified`); }
-  for (const [code, title] of PROC_TEMPLATES) if (!D.procs.some((p) => p.code === code && p.status === "approved")) add(code.startsWith("P-0") ? "Written procedures" : "", "major", `No approved written procedure: ${title}`);
-  for (const c of activeCompanies().filter((c) => !CO || c.id === CO)) { if (!c.duns) add("1.509", "major", `${c.name}: DUNS number missing — brokers can't identify you at entry`); if (!c.fsvp_email) add("1.509", "minor", `${c.name}: FSVP importer email not set`); if (!c.us_owner_at_entry && !c.us_agent_consent_note) add("1.509", "major", `${c.name}: no U.S. owner at entry and no U.S. agent written consent recorded`); }
-  for (const l of D.pairs) {
-    const name = `${D.sup[l.supplier_id]?.name ?? ""} · ${D.linkName(l)}`;
-    if (!pairPathKey(l)) add("1.501", "major", `${name}: FSVP pathway not chosen`, l.id, "overview");
-    if (l.rejected_at) add("1.505", "major", `${name}: rejected — confirm no shipments are entering`, l.id, "overview");
-    if (l.fsvp_pathway === "exempt") { if (!l.pathway_reason) add("1.501", "major", `${name}: exemption basis not written down`, l.id, "overview"); continue; }
-    const h = pairHA(D, l);
-    if (!h) add("1.504", "critical", `${name}: no written hazard analysis`, l.id, "hazards");
-    else if (!h.reviewed_at) add("1.504", "major", `${name}: hazard analysis not signed by a QI`, l.id, "hazards");
-    if (h && HA_FACTORS.some(([k]) => !h.factors_considered?.[k]) && haRows(D, h).length) add("1.504(c)", "minor", `${name}: hazard analysis doesn't record every factor considered`, l.id, "hazards");
-    if (haRows(D, h).some((r) => r.requires_control && r.controlled_by === "customer") && !D.assur.some((a) => a.supplier_id === l.supplier_id && (!a.food_id || a.food_id === l.id) && a.signed && a.valid_until && daysUntil(a.valid_until) >= 0)) add("1.507", "critical", `${name}: customer controls a hazard but no current signed written assurance`, l.id, "hazards");
-    for (const v of pairVerifs(D, l).filter((v) => v.status === "done")) { if (!v.qi_reviewed_at) add("1.506(e)", "minor", `${name}: ${ACTIVITY[v.activity_type]} of ${fmtDate(v.activity_date)} not reviewed by a QI`, l.id, "verify"); if (v.activity_type === "onsite_audit" && !(v.auditor_independent && v.auditor_no_conflict)) add("1.506(e)", "major", `${name}: onsite audit of ${fmtDate(v.activity_date)} has no auditor-independence record`, l.id, "verify"); }
-    if (h?.reviewed_at && !haRows(D, h).length && !h.biological_hazards && !h.chemical_hazards) add("1.504", "major", `${name}: hazard analysis lists no hazards`, l.id, "hazards");
-    if (!lastSignedEval(D, l)) add("1.505", "critical", `${name}: no signed evaluation approving this supplier + item`, l.id, "capa");
-    else if (l.next_evaluation_due && daysUntil(l.next_evaluation_due) < 0) add("1.505(c)", "critical", `${name}: 3-year reevaluation overdue`, l.id, "capa");
-    if (l.reevaluation_required) add("1.505(c)", "major", `${name}: reevaluation required (${l.reevaluation_reason ?? ""})`, l.id, "capa");
-    if (!l.verification_method) add("1.506", "critical", `${name}: no supplier verification activity chosen`, l.id, "verify");
-    else { const due = nextVerifDue(D, l); if (!lastVerif(D, l)) add("1.506", "major", `${name}: no verification performed yet`, l.id, "verify"); else if (due && daysUntil(due) < 0) add("1.506", "major", `${name}: verification overdue since ${fmtDate(due)}`, l.id, "verify"); }
-    if (needsJustification(l) && (l.audit_alternative ?? "").length < 20) add("1.506(d)", "critical", `${name}: SAHCODHA hazard without annual onsite audit or written justification`, l.id, "verify");
-    for (const d of pairDocs(D, l)) { if (!d.has_english_translation && d.translation_basis !== "qi_fluent") add("1.510", "major", `${name}: ${d.doc_type} has no English translation`, l.id, "vault"); if (d.expires_on && daysUntil(d.expires_on) < 0) add("1.506", "minor", `${name}: ${d.doc_type} expired ${fmtDate(d.expires_on)}`, l.id, "vault"); }
-    for (const c of pairCapas(D, l).filter((c) => c.status !== "closed" && c.due_date && daysUntil(c.due_date) < 0)) add("1.508", "major", `${name}: CAPA overdue — ${c.issue}`, l.id, "capa");
-  }
-  const w = { critical: 10, major: 4, minor: 1 };
-  const score = Math.max(0, 100 - F.reduce((n, f) => n + w[f.sev], 0));
-  const [tone, word] = RISK_BAND(score);
-  const bySec = [...new Set(F.map((f) => f.sec))].sort();
-  view.innerHTML = `<a href="#/fsvp" class="back">← Summary</a>
-    <div class="ws-head"><div><h1>Mock FDA audit</h1><p class="help">Simulates an FDA Form 482d records request: what an investigator would ask for, checked against your records right now (21 CFR 1.501–1.510).</p></div>
-      <div class="actions"><span class="risk risk-${tone} audit-score">${score}% · ${esc(word)}</span>${linkBtn("#/vault/export", "60-Second Inspection Export", "primary")}</div></div>
-    <div class="triage">${[["critical", "Critical"], ["major", "Major"], ["minor", "Minor"]].map(([k, l]) => `<div class="tcard ${k === "critical" && F.some((f) => f.sev === k) ? "t-bad" : k === "major" && F.some((f) => f.sev === k) ? "t-warn" : ""}"><span class="tn">${F.filter((f) => f.sev === k).length}</span><span class="tl">${l} findings</span></div>`).join("")}<div class="tcard"><span class="tn">${D.pairs.length}</span><span class="tl">Pairings checked</span></div></div>
-    ${F.length ? bySec.map((sec) => `<div class="card"><h2>§${esc(sec)}</h2><table class="compact"><tbody>${F.filter((f) => f.sec === sec).map((f) => `<tr><td>${badge(f.sev === "critical" ? "critical" : f.sev === "major" ? "warning" : "muted", f.sev)}</td><td>${esc(f.what)}</td><td class="actions">${f.pair ? linkBtn(pairHash(f.pair, f.tab), "Fix") : f.sec === "1.503" ? linkBtn("#/program", "Fix") : f.sec === "1.509" ? linkBtn("#/admin/companies", "Fix") : linkBtn("#/program", "Fix")}</td></tr>`).join("")}</tbody></table></div>`).join("")
-      : `<div class="card">${empty("No findings", "Your records cover every element checked. Run the inspection export to hand FDA the packet.")}</div>`}
-    <p class="muted small">Checked ${fmtDateTime(new Date().toISOString())} by ${esc(me.email)}. This is a self-check, not an FDA determination.</p>`;
-  await sb.from("audit_trail_events").insert({ actor: me.email, table_name: "mock_audit", action: "export_packet", details: { score, findings: F.length, critical: F.filter((f) => f.sev === "critical").length } });
-}
-$("#tb-audit")?.addEventListener("click", () => go("#/audit"));
 // ---------- Full Subpart L coverage: pathways, gate blockers, QI review, auditor checks, assurances, history ----------
 const PATHWAY_DETAIL = {
   standard: ["Standard FSVP", "full", "1.504–1.506", []],
@@ -4171,8 +3983,8 @@ async function voidedPage() {
 
 // Selected supplier = full-width workspace: the left panel hides, a Back control returns to the list.
 function supplierFocusHeader(D, s, tab, openCAs) {
-  const tabs = [...SUP_TABS, ["__packet", "Inspection packet"], ["__link", "Link an item"]];
-  const href = (k) => (k === "__packet" ? `#/vault/export?supplier=${s.id}` : k === "__link" ? `#/onboard?supplier=${s.id}` : `#/suppliers/${s.id}/${k}`);
+  const tabs = [...SUP_TABS, ["__link", "Link an item"]];
+  const href = (k) => (k === "__link" ? `#/onboard?supplier=${s.id}` : `#/suppliers/${s.id}/${k}`);
   const sc = supplierScore(s, D.events, D.links);
   return `<div class="focus-bar">
       ${avatar(s.name)}<div class="focus-title"><h1>${esc(s.name)}</h1><span class="muted">${esc([s.country, STATUS_LABEL[s.fsvp_status], `FDA ${sc.score}%`].filter(Boolean).join(" · "))}</span></div>${tab === "overview" ? `<button type="button" class="btn no-print sup-print" onclick="window.print()" title="Print this supplier's overview">Print</button>` : ""}</div>
@@ -4221,8 +4033,6 @@ const HOME_CARDS = () => [
   ["FSVP Program", [
     ["#/program", "FSVP program", "Written procedures, importer identity, QI credentials"],
     ["#/team", "Qualified individuals", "Who can sign, training and languages"],
-    ["#/audit", "Mock FDA audit", "Check your records the way an investigator would"],
-    ["#/vault/export", "Inspection export", "The FDA records packet in one download"],
     ["#/voided", "Voided / archived records", "Mistakes kept on file, never erased"],
   ]],
   ["Admin", [
@@ -4241,9 +4051,9 @@ async function homePage() {
   const openAlerts = D.alerts.filter((a) => a.status === "open" && (a.kind ?? "fda") === "fda" && (!a.supplier_id || (D.sup[a.supplier_id] && !D.sup[a.supplier_id].archived_at && !D.sup[a.supplier_id].hidden_at)));
   const openA = openAlerts.length;
   // Only what the left panel doesn't already have (Summary, Home, Reports, Suppliers, Admin live there).
-  const inPanel = (h) => ["#/fsvp", "#/home", "#/reporting", "#/suppliers", "#/audit", "#/vault/export"].includes(h) || h.startsWith("#/admin/"); // mock audit + inspection export hidden (Marcus, Dec 1)
-  const ICON = { "#/items": "📦", "#/fsvp/compare": "⚖️", "#/monitoring": "🔎", "#/onboard": "➕", "#/calendar": "📅", "#/capas": "🛠", "#/command": "✅", "#/vault": "📄", "#/program": "📘", "#/team": "👤", "#/audit": "🧪", "#/vault/export": "📤", "#/voided": "🗄" };
-  const HIDE = ["#/audit", "#/vault/export", "#/capas"]; // Marcus, Dec 1: not needed on Home
+  const inPanel = (h) => ["#/fsvp", "#/home", "#/reporting", "#/suppliers"].includes(h) || h.startsWith("#/admin/");
+  const ICON = { "#/items": "📦", "#/fsvp/compare": "⚖️", "#/monitoring": "🔎", "#/onboard": "➕", "#/calendar": "📅", "#/capas": "🛠", "#/command": "✅", "#/vault": "📄", "#/program": "📘", "#/team": "👤", "#/voided": "🗄" };
+  const HIDE = ["#/capas"]; // Marcus, Dec 1: not needed on Home
   const tiles = HOME_CARDS().flatMap(([, cards]) => cards).filter((c) => canSee(c[3]) && !inPanel(c[0]) && !HIDE.includes(c[0]));
   view.innerHTML = `<div class="home-hello"><div class="avatar big">${esc((me?.email ?? "?")[0].toUpperCase())}</div><h1>Hi ${esc((me?.email ?? "").split("@")[0])}</h1></div>
     <div class="home-stats">
