@@ -1321,3 +1321,6 @@ button.tcard:hover { border-color: #9CA3AF; box-shadow: 0 1px 4px rgba(0,0,0,.08
 .fac-dd.on select { border-color: #4B5563; }
 .fac-dd select:hover { background-color: #F3F4F6; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.fac-pills { align-items: center; }
+.fac-pill.ih-pill { display: inline-flex; align-items: center; color: inherit; line-height: 1.2; }
+.fac-pill.ih-pill.on { color: #fff; }
