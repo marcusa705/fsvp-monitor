@@ -2033,7 +2033,7 @@ function healthCard(rows) {
 
 // Quiet refresh: every 2 hours (and when the tab comes back after a while) re-check sign-in, re-load the
 // current screen's data unless someone is typing, and offer a reload when a newer app version is published.
-const APP_VERSION = "2026.12.10-7";
+const APP_VERSION = "2026.12.10-8";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
@@ -4940,15 +4940,30 @@ function taLocal(q) {
 async function taFda(q, country) {
   const key = `${q}|${country ?? ""}`, hit = TA_FDA_CACHE.get(key);
   if (hit && Date.now() - hit.at < TA_FDA_TTL) return hit.data;
+  // Dec 10: also FDA's shipment records (fda_firms, every food manufacturer FEI in FDA's import entry files since Oct 2021),
+  // so a company that ships to the US but was never inspected or refused still turns up, with its FEI.
+  const dir = q.trim().length >= 3 ? sb.rpc("search_fda_firms", { p_q: q.trim(), p_country: country || null }).then((r) => r.data ?? [], () => []) : Promise.resolve([]);
+  let data;
   try {
     const call = sb.functions.invoke("fda-monitor", { body: { search: q, country: country || undefined } });
     const res = await Promise.race([call, new Promise((r) => setTimeout(() => r({ timeout: true }), TA_FDA_TIMEOUT))]);
-    if (res.timeout) return { error: "timeout" };
-    if (res.error) return { error: /429|rate/i.test(res.error.message ?? "") ? "rate_limited" : "unavailable" };
-    const data = { firms: res.data?.firms ?? [], notes: res.data?.notes ?? [] };
-    if (!data.notes.some((n) => /timeout|rate_limited|unavailable/.test(n))) TA_FDA_CACHE.set(key, { at: Date.now(), data });
-    return data;
-  } catch { return { error: "unavailable" }; }
+    data = res.timeout ? { error: "timeout" } : res.error ? { error: /429|rate/i.test(res.error.message ?? "") ? "rate_limited" : "unavailable" }
+      : { firms: res.data?.firms ?? [], notes: res.data?.notes ?? [] };
+  } catch { data = { error: "unavailable" }; }
+  const ships = await dir;
+  if (ships.length) {
+    const firms = data.firms ?? [];
+    for (const r of ships) {
+      const twin = firms.find((f) => String(f.fei) === String(r.fei_number));
+      const extra = { shipments: r.lines_total, last_shipment: r.last_seen, first_shipment: r.first_seen, last_product: r.last_product };
+      if (twin) Object.assign(twin, extra);
+      else firms.push({ name: r.name, fei: String(r.fei_number), city: r.city, country: r.country, address: [r.line1, r.city].filter(Boolean).join(", "),
+        full_address: [r.line1, r.line2, r.city, r.country].filter(Boolean).join("\n"), inspections: 0, recalls: 0, refusals: 0, last_inspection: null, from_shipments: true, ...extra });
+    }
+    data = { firms, notes: data.notes ?? [], ...(data.error && !firms.length ? { error: data.error } : {}) };
+  }
+  if (!data.error && !(data.notes ?? []).some((n) => /timeout|rate_limited|unavailable/.test(n))) TA_FDA_CACHE.set(key, { at: Date.now(), data });
+  return data;
 }
 
 const taAlerts = (sid) => MENU_EVENTS.filter((e) => e.supplier_id === sid && !e.match_rejected);
@@ -4972,6 +4987,7 @@ function taFdaBadges(f) {
   if (f.recalls) out.push(`<span class="rp-pill ${f.worst_recall === "Class I" ? "rp-bad" : "rp-warn"}">${f.recalls} recall${f.recalls === 1 ? "" : "s"}${f.worst_recall ? ` · ${esc(f.worst_recall)}` : ""}</span>`);
   if (f.inspections) out.push(`<span class="rp-pill ${/OAI|Official/i.test(f.last_classification ?? "") ? "rp-bad" : /VAI|Voluntary/i.test(f.last_classification ?? "") ? "rp-warn" : "rp-ok"}">${f.inspections} inspection${f.inspections === 1 ? "" : "s"}${taCls(f) ? ` · ${taCls(f)}` : ""}</span>`);
   if (f.refusals) out.push(`<span class="rp-pill rp-bad">${f.refusals} import refusal${f.refusals === 1 ? "" : "s"}</span>`);
+  if (f.shipments) out.push(`<span class="rp-pill" title="FDA import entry records since Oct 2021${f.last_product ? " · latest product: " + esc(f.last_product) : ""}">${f.shipments} shipment line${f.shipments === 1 ? "" : "s"}${f.last_shipment ? ` · last ${esc(fmtDate(f.last_shipment))}` : ""}</span>`);
   return out.join("") || `<span class="rp-pill">FDA record</span>`;
 }
 
