@@ -2035,7 +2035,7 @@ function healthCard(rows) {
 
 // Quiet refresh: every 2 hours (and when the tab comes back after a while) re-check sign-in, re-load the
 // current screen's data unless someone is typing, and offer a reload when a newer app version is published.
-const APP_VERSION = "2026.12.10-2";
+const APP_VERSION = "2026.12.10-3";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
@@ -2810,8 +2810,8 @@ async function paintImportEntries(box, s, pick) {
     const refused = shown.filter((l) => /refus/i.test(l.final_disposition ?? "")).length;
     const last = shown.find((l) => l.arrival_date)?.arrival_date ?? shown[0]?.submission_date;
     const tabs = `<nav class="ie-tabs" aria-label="Facilities">
-      <a href="#/suppliers/${s.id}/imports" class="${cur ? "" : "on"}">All facilities <span class="pill">${lines.length}</span></a>
-      ${nums.sort((a, b) => byFei.get(b).length - byFei.get(a).length).map((n) => `<a href="#/suppliers/${s.id}/imports?fei=${n}" class="${cur === n ? "on" : ""}" title="${esc(label(n))}">FEI ${n} <span class="pill">${byFei.get(n).length}</span><span class="ie-tab-sub">${esc(label(n))}</span></a>`).join("")}
+      <a href="#/suppliers/${s.id}/imports" class="${cur ? "" : "on"}">All facilities <span class="ie-n">${lines.length} lines</span></a>
+      ${nums.sort((a, b) => byFei.get(b).length - byFei.get(a).length).map((n) => `<a href="#/suppliers/${s.id}/imports?fei=${n}" class="${cur === n ? "on" : ""}" title="${esc(label(n))}">FEI ${n} <span class="ie-n">${byFei.get(n).length} lines</span><span class="ie-tab-sub">${esc(label(n))}</span></a>`).join("")}
     </nav>`;
     const row = (l, i) => `<tr class="${i >= IE_PAGE ? "ie-more hidden" : ""}">
       <td class="nowrap">${l.arrival_date ? fmtDate(l.arrival_date) : `<span class="muted">${esc((l.arrival_raw ?? "").slice(0, 10) || "—")}</span>`}</td>

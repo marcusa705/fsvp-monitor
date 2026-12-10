@@ -1320,3 +1320,4 @@ button.tcard:hover { border-color: #9CA3AF; box-shadow: 0 1px 4px rgba(0,0,0,.08
 .ie-tabs a.on { border-color: var(--accent, #2b6cb0); background: var(--accent-soft, #eef4fb); font-weight: 600; }
 .ie-tab-sub { font-weight: 400; font-size: 11px; color: var(--muted, #666); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ie-all { margin-top: 8px; }
+.ie-n { font-size: 11px; color: var(--muted, #666); font-weight: 400; }
