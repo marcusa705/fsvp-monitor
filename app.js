@@ -2033,7 +2033,7 @@ function healthCard(rows) {
 
 // Quiet refresh: every 2 hours (and when the tab comes back after a while) re-check sign-in, re-load the
 // current screen's data unless someone is typing, and offer a reload when a newer app version is published.
-const APP_VERSION = "2026.12.10-6";
+const APP_VERSION = "2026.12.10-7";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
@@ -4294,7 +4294,7 @@ async function homePage() {
   const D = await loadFsvp();
   const red = D.pairs.filter((l) => extraBlockers(D, l).length || (D.item[l.item_id] && readiness(D, l.supplier_id, l.item_id, addDays(14)).light === "red")).length;
   // Open alerts for active suppliers only (archived/hidden duplicates don't count), Dec 8.
-  const openAlerts = D.alerts.filter((a) => a.status === "open" && (!a.supplier_id || (D.sup[a.supplier_id] && !D.sup[a.supplier_id].archived_at && !D.sup[a.supplier_id].hidden_at)));
+  const openAlerts = D.alerts.filter((a) => a.status === "open" && (a.kind ?? "fda") === "fda" && (!a.supplier_id || (D.sup[a.supplier_id] && !D.sup[a.supplier_id].archived_at && !D.sup[a.supplier_id].hidden_at)));
   const openA = openAlerts.length;
   // Only what the left panel doesn't already have (Summary, Home, Reports, Suppliers, Admin live there).
   const inPanel = (h) => ["#/fsvp", "#/home", "#/reporting", "#/suppliers", "#/audit", "#/vault/export"].includes(h) || h.startsWith("#/admin/"); // mock audit + inspection export hidden (Marcus, Dec 1)
@@ -4354,7 +4354,7 @@ function showFdaAlertsPopup(D, alerts) {
 
 // ---------- FDA data health (Dashboard, Dec 2) ----------
 // Two signals, both real: (1) a live round trip to FDA through the FDA cowboy (an FEI lookup, timed), repeated every
-// 5 minutes while the Dashboard is open; (2) the last weekly FDA check from monitor_runs. Green = FDA answered and the
+// 5 minutes while the Dashboard is open; (2) the last full (all-suppliers) daily FDA check from monitor_runs; one-supplier "Check now" runs don't count. Green = FDA answered and the
 // daily check ran in the last 2 days without errors; amber = FDA slow/partial or the daily check is late/partial;
 // red = FDA didn't answer.
 let FDA_HEALTH_TIMER = 0;
@@ -4385,7 +4385,7 @@ async function checkFdaHealth(D) {
   const fei = feis.length ? feis[Math.floor(Date.now() / FDA_HEALTH_EVERY) % feis.length] : "3004306116";
   TA_FDA_CACHE.delete(`${fei}|`);
   const t0 = performance.now();
-  const [r, runs] = await Promise.all([taFda(fei, null), sb.from("monitor_runs").select("*").order("started_at", { ascending: false }).limit(1).then((x) => x.data ?? [], () => [])]);
+  const [r, runs] = await Promise.all([taFda(fei, null), sb.from("monitor_runs").select("*").gt("suppliers_checked", 1).order("started_at", { ascending: false }).limit(1).then((x) => x.data ?? [], () => [])]);
   const ms = Math.round(performance.now() - t0), run = runs[0] ?? null;
   box._run = run;
   if (!box.isConnected) return;
