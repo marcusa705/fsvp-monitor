@@ -1,0 +1,42 @@
+name: FDA import history
+
+# Loads FDA import entry lines for VICS suppliers into Vettly (see import-job/ingest.py).
+# Daily: picks up a new monthly file within a day of FDA posting it (usually 1-5 days
+# after month end) and rescans old files only for FEIs added since. Each run stops
+# starting new files after about 5 hours; the next run carries on where it left off.
+on:
+  schedule:
+    - cron: "41 9 * * *"   # 4:41 AM Eastern (EST)
+  workflow_dispatch:
+    inputs:
+      only_months:
+        description: "Only these months, comma separated (e.g. 2025-06). Blank = all from FY2022."
+        required: false
+        default: ""
+      max_files:
+        description: "Stop after this many files (0 = no limit)"
+        required: false
+        default: "0"
+
+permissions:
+  contents: read
+  id-token: write   # GitHub sign-in token that Vettly checks; no stored secret
+
+concurrency:
+  group: fda-import-history
+  cancel-in-progress: false
+
+jobs:
+  ingest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: import-job
+      - name: Load FDA import entries
+        env:
+          ONLY_MONTHS: ${{ inputs.only_months }}
+          MAX_FILES: ${{ inputs.max_files }}
+          TIME_BUDGET_MIN: "300"
+        run: python3 import-job/ingest.py

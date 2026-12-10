@@ -1,2 +1,4 @@
 # Keep internal tooling off the public website
 report-generator/
+import-job/
+.github/
