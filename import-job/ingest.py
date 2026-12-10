@@ -218,7 +218,7 @@ class Matcher:
         self.sups = []
         first_words = set()
         for s in cfg["names"]:
-            if f"name:{s['supplier_id']}" not in keys:
+            if f"name2:{s['supplier_id']}" not in keys:
                 continue
             sigs = [sg for sg in (signature(n) for n in s["names"]) if sg and len(sg[0]) >= 3]
             if not sigs:
@@ -238,7 +238,8 @@ class Matcher:
             if countries and country not in countries:
                 continue
             for sg in sigs:
-                if compatible(sig, sg) and (countries or (len(sig) > 1 and len(sg) > 1)):
+                # Country unknown for this supplier: only an exact name signature counts.
+                if (compatible(sig, sg) if countries else sig == sg):
                     return sid
         return None
 
@@ -379,7 +380,7 @@ def months():
 
 def main():
     cfg = vettly("config")
-    all_keys = {f"fei:{f['fei_number']}" for f in cfg["feis"]} | {f"name:{s['supplier_id']}" for s in cfg["names"]}
+    all_keys = {f"fei:{f['fei_number']}" for f in cfg["feis"]} | {f"name2:{s['supplier_id']}" for s in cfg["names"]}
     log(f"{len({f['fei_number'] for f in cfg['feis']})} FEIs, {len(cfg['names'])} suppliers to match")
     files = {f["file_name"]: f for f in cfg["files"]}
     done = 0
