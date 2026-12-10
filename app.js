@@ -1865,7 +1865,7 @@ function healthCard(rows) {
 
 // Quiet refresh: every 2 hours (and when the tab comes back after a while) re-check sign-in, re-load the
 // current screen's data unless someone is typing, and offer a reload when a newer app version is published.
-const APP_VERSION = "2026.12.10-10";
+const APP_VERSION = "2026.12.10-11";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
@@ -4913,9 +4913,12 @@ function facilityBar(D, s, tab = "overview") {
   // Import history (Dec 10, Marcus): a tab in this bar, next to the facilities, instead of a section on the Overview.
   const ih = `<a href="#/suppliers/${esc(s.id)}/imports" role="tab" class="fac-pill ih-pill ${onImports ? "on" : ""}" aria-selected="${onImports}">Import history</a>`;
   if (!fs.length) return `<div class="fac-bar fac-none"><div class="fac-pills" role="tablist">${ih}</div>${add}</div><div id="fac-form-slot"></div>`;
-  const pill = (id, label, title = label) => `<button type="button" role="tab" class="fac-pill ${!onImports && sel === id ? "on" : ""}" aria-selected="${!onImports && sel === id}" data-fac="${esc(id)}" title="${esc(title)}">${esc(label)}</button>`;
+  // Dec 10 (Marcus): all facilities grouped in one dropdown; Import history stays its own tab beside it.
+  const opt = (id, label) => `<option value="${esc(id)}" ${sel === id ? "selected" : ""}>${esc(label)}</option>`;
+  const dd = `<label class="fac-dd ${onImports ? "" : "on"}"><span class="sr-only">Facility</span><select data-fac-select aria-label="Facility">
+      ${opt("", `All Facilities (${fs.length})`)}${fs.map((f) => opt(f.id, [facLabel(f), f.fei_number ? `FEI ${f.fei_number}` : ""].filter(Boolean).join(" · "))).join("")}</select></label>`;
   return `<div class="fac-bar" data-sid="${esc(s.id)}">
-      <div class="fac-pills" role="tablist" aria-label="Facilities">${pill("", "All Facilities")}${fs.map((f) => pill(f.id, facLabel(f), [f.name, f.city].filter(Boolean).join(", "))).join("")}${ih}</div>${add}
+      <div class="fac-pills" role="tablist" aria-label="Facilities">${dd}${ih}</div>${add}
     </div><div id="fac-form-slot"></div>
     <div id="fac-panel">${facilityPanel(D, s, sel)}</div>`;
 }
@@ -5055,6 +5058,18 @@ function openFacilityForm(D, s, f = null) {
   });
 }
 
+// Facility dropdown (Dec 10): picking a facility shows its card on the Overview (from Import history it goes there).
+document.addEventListener("change", async (e) => {
+  const selEl = e.target.closest?.("[data-fac-select]"); if (!selEl) return;
+  const sid = (location.hash.match(/^#\/suppliers\/([^/?]+)/) || [])[1]; if (!sid) return;
+  const id = selEl.value;
+  if (!/^#\/suppliers\/[^/]+\/overview/.test(location.hash) && !/^#\/suppliers\/[^/?]+$/.test(location.hash.split("?")[0])) { location.hash = `#/suppliers/${sid}/overview${id ? "?fac=" + encodeURIComponent(id) : ""}`; return; }
+  const D = await loadAll(), s = D.sup[sid]; if (!s) return;
+  const p = qs(); id ? p.set("fac", id) : p.delete("fac");
+  history.replaceState(history.state, "", location.hash.split("?")[0] + (p.toString() ? "?" + p : ""));
+  $("#fac-panel").innerHTML = facilityPanel(D, s, id);
+  paintFacilityFda();
+});
 // One delegated listener for the pill bar, "+ Add Facility" and "Edit" (the supplier page re-renders often).
 document.addEventListener("click", async (e) => {
   const pill = e.target.closest?.("[data-fac]"), add = e.target.closest?.("[data-fac-add]"), ed = e.target.closest?.("[data-fac-edit]");
