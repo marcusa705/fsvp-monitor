@@ -343,7 +343,8 @@ def scan_file(month, head, matcher, keys):
     def flush():
         nonlocal batch
         if batch:
-            vettly("lines", file=file_name, rows=batch)
+            # FDA's files can list the same shipment line twice; one upsert can't touch a row twice, so keep the last copy.
+            vettly("lines", file=file_name, rows=list({r["shipment_id"]: r for r in batch}.values()))
             batch = []
 
     for m in zip_members(url, head["size"]):
