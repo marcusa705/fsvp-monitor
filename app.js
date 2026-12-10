@@ -2033,7 +2033,7 @@ function healthCard(rows) {
 
 // Quiet refresh: every 2 hours (and when the tab comes back after a while) re-check sign-in, re-load the
 // current screen's data unless someone is typing, and offer a reload when a newer app version is published.
-const APP_VERSION = "2026.12.10-8";
+const APP_VERSION = "2026.12.10-9";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
@@ -5017,10 +5017,12 @@ function supplierTypeahead(input, opts) {
     const { q, local, fda } = state;
     // Merge: an FDA firm whose FEI (or name + country) matches an app supplier is shown on that supplier's row instead.
     const firms = fda?.firms ?? [];
-    const twinOf = (f) => [...MENU_SUPS, ...MENU_ARCH, ...MENU_HIDDEN].find((s) => (f.fei && String(s.fei_number ?? "") === String(f.fei)) || (taNorm(s.name) === taNorm(f.name) && (!f.country || !s.country || [s.country, COUNTRY_NAME[s.country]].map(taNorm).includes(taNorm(f.country)))));
+    const twinOf = (f) => [...MENU_SUPS, ...MENU_ARCH, ...MENU_HIDDEN].find((s) => (f.fei && String(s.fei_number ?? "") === String(f.fei)) ||
+      (f.fei && (MENU_FACS ?? []).some((x) => x.supplier_id === s.id && String(x.fei_number ?? "") === String(f.fei))) || (taNorm(s.name) === taNorm(f.name) && (!f.country || !s.country || [s.country, COUNTRY_NAME[s.country]].map(taNorm).includes(taNorm(f.country)))));
     const twins = new Set(), fdaOnly = [];
-    for (const f of firms) { const t = twinOf(f); if (t) twins.add(t.id); else fdaOnly.push(f); }
-    fdaOnly.sort((a, b) => (b.inspections + b.recalls) - (a.inspections + a.recalls)); // most FDA activity first
+    for (const f of firms) { const t = twinOf(f); if (t) { twins.add(t.id); if (!local.some((x) => x.s.id === t.id)) local.push({ s: t }); } else fdaOnly.push(f); }
+    // most FDA activity first (inspections, recalls, refusals, then shipments in FDA's import records)
+    fdaOnly.sort((a, b) => (b.inspections + b.recalls + (b.refusals ?? 0)) - (a.inspections + a.recalls + (a.refusals ?? 0)) || (b.shipments ?? 0) - (a.shipments ?? 0));
     rows = [...local.map((x) => ({ kind: "local", s: x.s })), ...fdaOnly.map((f) => ({ kind: "fda", f }))];
     let k = 0;
     const opt = (inner, cls = "") => `<div role="option" id="${id}-o${k}" data-i="${k++}" class="ta-opt ${cls}" aria-selected="false">${inner}</div>`;
