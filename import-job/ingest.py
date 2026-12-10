@@ -168,7 +168,7 @@ NOISE = set("""LTD LTDA INC LLC SA SAC SARL SRL SPA AG GMBH BV NV CV PLC PTE PVT
 COMPANY LIMITED LDA GROUP THE AND DE DA DO DOS DAS DEL LA LAS LOS EL LE ET E Y OF FILHOS KONINKLIJKE COMERCIO COM
 IND INDUSTRIA INDUSTRIAL INDUSTRIES INDUSTRY PRODUTOS PRODUCTOS PRODUCTS ALIMENTOS ALIMENTARES ALIMENTICIA
 ALIMENTICIOS FOOD FOODS EXPORT EXPORTS EXPORTADORA EXPORTACAO IMPORT IMPORTS TRADING INTERNATIONAL INTL INT
-AGRICOLA AGRO PLANT FACTORY ENTERPRISE ENTERPRISES S A EIRELI ME EPP""".split())
+AGRICOLA AGRO AGROINDUSTRIA AGROINDUSTRIAS AGROINDUSTRIAL PLANT FACTORY ENTERPRISE ENTERPRISES S A EIRELI ME EPP""".split())
 ACCENTS = {"A": "AÀÁÂÃÄÅaàáâãäå", "E": "EÈÉÊËeèéêë", "I": "IÌÍÎÏiìíîï", "O": "OÒÓÔÕÖØoòóôõöø",
            "U": "UÙÚÛÜuùúûü", "C": "CÇcç", "N": "NÑnñ", "Y": "YÝyýÿ"}
 
@@ -188,7 +188,11 @@ def signature(name):
 def compatible(a, b):
     if not a or not b or a[0] != b[0]:
         return False
-    return len(a) == 1 or len(b) == 1 or a[1] == b[1]
+    if len(a) > 1 and len(b) > 1:
+        return a[1] == b[1]
+    if len(a) == 1 and len(b) == 1:
+        return True
+    return len(a[0]) >= 5  # one-word match only on a long, distinctive word (MILHAO, BRMILL)
 
 
 def _fold_table():
