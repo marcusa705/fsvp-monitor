@@ -1970,7 +1970,7 @@ function healthCard(rows) {
 
 // Quiet refresh: every 2 hours (and when the tab comes back after a while) re-check sign-in, re-load the
 // current screen's data unless someone is typing, and offer a reload when a newer app version is published.
-const APP_VERSION = "2026.12.12-10";
+const APP_VERSION = "2026.12.12-11";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
@@ -4165,9 +4165,9 @@ async function homePage() {
       <div class="tcard ${red ? "t-bad" : ""}"><span class="tn">${red}</span><span class="tl">Blocked</span></div>
       <button type="button" class="tcard ${openA ? "t-warn" : ""}" id="fda-alerts-tile" title="See the list of open FDA alerts"><span class="tn">${openA}</span><span class="tl">FDA alerts ›</span></button>
     </div>
-    <section class="card fda-health" id="fda-health" aria-live="polite">${fdaHealthHtml({ state: "checking" })}</section>
+    ${myRole === "admin" ? `<section class="card fda-health" id="fda-health" aria-live="polite">${fdaHealthHtml({ state: "checking" })}</section>` : ""}
     <div class="home-tiles hidden">${tiles.map(([h, t]) => `<a class="home-tile" href="${h}"><span class="ht-ic">${ICON[h] ?? "•"}</span><span>${esc(t)}</span></a>`).join("")}</div>`;
-  startFdaHealth(D);
+  if (myRole === "admin") startFdaHealth(D); // system status is for admins only (Marcus, Dec 12)
   $("#fda-alerts-tile")?.addEventListener("click", () => showFdaAlertsPopup(D, openAlerts));
 }
 
