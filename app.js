@@ -444,7 +444,7 @@ async function paintDiscoveryRisk(feis) {
     const cls = String(f.last_classification ?? "").match(/\b(OAI|VAI|NAI)\b/)?.[1];
     if (f.inspections && cls) tags.push(`<span class="rp-pill ${cls === "OAI" ? "rp-bad" : cls === "VAI" ? "rp-warn" : "rp-ok"}" title="${cls === "OAI" ? "Official Action Indicated: serious violations" : cls === "VAI" ? "Voluntary Action Indicated: violations found" : "No Action Indicated: no violations"}">Last inspection ${cls}${f.last_inspection ? ` · ${esc(fmtDate(f.last_inspection))}` : ""}</span>`);
     else if (f.inspections) tags.push(`<span class="rp-pill">${f.inspections} inspection${f.inspections === 1 ? "" : "s"}</span>`);
-    td.innerHTML = tags.join(" ") || `<span class="rp-pill rp-ok">No FDA findings</span>`;
+    td.innerHTML = tags.join(" ") || `<span class="rp-pill rp-ok" title="FDA has no inspections, import refusals or warning letters / FDA actions under this FEI. Recalls aren't checked here.">No FDA record</span>`;
   }
 }
 
@@ -1942,7 +1942,7 @@ function healthCard(rows) {
 
 // Quiet refresh: every 2 hours (and when the tab comes back after a while) re-check sign-in, re-load the
 // current screen's data unless someone is typing, and offer a reload when a newer app version is published.
-const APP_VERSION = "2026.12.12-6";
+const APP_VERSION = "2026.12.12-7";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
