@@ -45,12 +45,12 @@ async function ddAll(endpoint: string, feis: number[]) {
 }
 
 type Risk = { inspections: number; last_inspection: string | null; last_classification: string | null;
-  refusals: number; last_refusal: string | null; actions: number; last_action: string | null; last_action_type: string | null };
+  refusals: number; refusals_listed: number; last_refusal: string | null; actions: number; last_action: string | null; last_action_type: string | null };
 const rank = (c: string | null) => (/OAI/.test(c ?? "") ? 3 : /VAI/.test(c ?? "") ? 2 : /NAI/.test(c ?? "") ? 1 : 0);
 
 async function riskByFei(feis: number[]) {
   const out: Record<string, Risk> = {};
-  for (const f of feis) out[String(f)] = { inspections: 0, last_inspection: null, last_classification: null, refusals: 0, last_refusal: null, actions: 0, last_action: null, last_action_type: null };
+  for (const f of feis) out[String(f)] = { inspections: 0, last_inspection: null, last_classification: null, refusals: 0, refusals_listed: 0, last_refusal: null, actions: 0, last_action: null, last_action_type: null };
   const [insp, refs, acts] = await Promise.all([ddAll("inspections_classifications", feis), ddAll("import_refusals", feis), ddAll("compliance_actions", feis)]);
   const seen = new Set<string>();
   for (const r of insp) {
@@ -71,21 +71,26 @@ async function riskByFei(feis: number[]) {
     fromFiles.push(...(data ?? []));
     if ((data ?? []).length < 1000) break;
   }
-  const lines = new Map<string, Map<string, string | null>>();
-  const addLine = (fei: unknown, id: string | null, d: string | null) => {
+  // refusals_listed: on FDA's refusal list under this FEI. The rest are refused lines in FDA's shipment records only
+  // (FDA files them under another FEI, or leaves them off its public list).
+  const lines = new Map<string, Map<string, { d: string | null; listed: boolean }>>();
+  const addLine = (fei: unknown, id: string | null, d: string | null, listed: boolean) => {
     if (!out[String(fei)]) return;
-    const m = lines.get(String(fei)) ?? new Map<string, string | null>();
+    const m = lines.get(String(fei)) ?? new Map<string, { d: string | null; listed: boolean }>();
     const key = id ?? `no-id-${m.size}`;
     const prev = m.get(key);
-    m.set(key, prev && (!d || prev > d) ? prev : d);
+    m.set(key, { d: prev?.d && (!d || prev.d > d) ? prev.d : d, listed: listed || !!prev?.listed });
     lines.set(String(fei), m);
   };
-  for (const r of refs) addLine(r.FEINumber, pick(r, "ShipmentID"), day(pick(r, "RefusalDate")));
-  for (const r of fromFiles) addLine(r.fei, r.shipment_id, r.refused_on);
+  for (const r of refs) addLine(r.FEINumber, pick(r, "ShipmentID"), day(pick(r, "RefusalDate")), true);
+  for (const r of fromFiles) addLine(r.fei, r.shipment_id, r.refused_on, false);
   for (const [fei, m] of lines) {
     const f = out[fei];
     f.refusals = m.size;
-    for (const d of m.values()) if (d && (!f.last_refusal || d > f.last_refusal)) f.last_refusal = d;
+    for (const v of m.values()) {
+      if (v.listed) f.refusals_listed++;
+      if (v.d && (!f.last_refusal || v.d > f.last_refusal)) f.last_refusal = v.d;
+    }
   }
   for (const r of acts) {
     const f = out[String(r.FEINumber)]; if (!f) continue;

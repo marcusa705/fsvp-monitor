@@ -452,7 +452,10 @@ async function paintDiscoveryRisk(feis) {
     if (!f) continue;
     const tags = [];
     if (f.actions) tags.push(`<span class="rp-pill rp-bad">${f.actions === 1 ? esc(/warning/i.test(f.last_action_type ?? "") ? "Warning letter" : f.last_action_type || "FDA action") : `${f.actions} FDA actions`}${f.last_action ? ` · ${esc(fmtDate(f.last_action))}` : ""}</span>`);
-    if (f.refusals) tags.push(`<span class="rp-pill rp-bad">${f.refusals} import refusal${f.refusals === 1 ? "" : "s"}${f.last_refusal ? ` · last ${esc(fmtDate(f.last_refusal))}` : ""}</span>`);
+    if (f.refusals) {
+      const extra = f.refusals - (f.refusals_listed ?? f.refusals);
+      tags.push(`<span class="rp-pill rp-bad" title="${extra ? `${f.refusals_listed} on FDA's refusal list for this FEI, ${extra} more refused in FDA's shipment records (filed under another firm, or not on the public list)` : "On FDA's refusal list for this FEI"}">${f.refusals} import refusal${f.refusals === 1 ? "" : "s"}${f.last_refusal ? ` · last ${esc(fmtDate(f.last_refusal))}` : ""}</span>${extra ? `<div class="muted small">${extra} of these only in FDA shipment records</div>` : ""}`);
+    }
     const cls = String(f.last_classification ?? "").match(/\b(OAI|VAI|NAI)\b/)?.[1];
     if (f.inspections && cls) tags.push(`<span class="rp-pill ${cls === "OAI" ? "rp-bad" : cls === "VAI" ? "rp-warn" : "rp-ok"}" title="${cls === "OAI" ? "Official Action Indicated: serious violations" : cls === "VAI" ? "Voluntary Action Indicated: violations found" : "No Action Indicated: no violations"}">Last inspection ${cls}${f.last_inspection ? ` · ${esc(fmtDate(f.last_inspection))}` : ""}</span>`);
     else if (f.inspections) tags.push(`<span class="rp-pill">${f.inspections} inspection${f.inspections === 1 ? "" : "s"}</span>`);
@@ -1954,7 +1957,7 @@ function healthCard(rows) {
 
 // Quiet refresh: every 2 hours (and when the tab comes back after a while) re-check sign-in, re-load the
 // current screen's data unless someone is typing, and offer a reload when a newer app version is published.
-const APP_VERSION = "2026.12.12-8";
+const APP_VERSION = "2026.12.12-9";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
