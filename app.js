@@ -1942,7 +1942,7 @@ function healthCard(rows) {
 
 // Quiet refresh: every 2 hours (and when the tab comes back after a while) re-check sign-in, re-load the
 // current screen's data unless someone is typing, and offer a reload when a newer app version is published.
-const APP_VERSION = "2026.12.12-5";
+const APP_VERSION = "2026.12.12-6";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
@@ -5071,19 +5071,29 @@ function facilityCard(f, D) {
   </section>`;
 }
 
-// Shipment counts for the facility table/card, from the FDA firm directory (one query for all FEIs on the page).
+// Shipment counts for the facility table/card (one query for all FEIs on the page). Counted from the loaded
+// import entry lines (one per FDA Shipment ID), so they match the Import history tab exactly. FDA's firm directory
+// counts raw file lines (FDA repeats some), so it's only used to say a facility's history is still loading.
 async function paintFacilityFda() {
   const cells = $$("[data-fac-ship]").filter((c) => !c.dataset.done); if (!cells.length) return;
   cells.forEach((c) => (c.dataset.done = "1"));
   const feis = [...new Set(cells.map((c) => Number(c.dataset.facShip)))];
-  let rows = [];
-  try { rows = await q(sb.from("fda_firms").select("fei_number,lines_total,last_seen").in("fei_number", feis)); } catch { /* shown as unavailable */ }
+  let rows = [], dir = [], ok = true;
+  try {
+    [rows, dir] = await Promise.all([
+      sb.rpc("import_line_counts", { p_feis: feis }).then((r) => { if (r.error) throw r.error; return r.data ?? []; }),
+      q(sb.from("fda_firms").select("fei_number").in("fei_number", feis)),
+    ]);
+  } catch { ok = false; }
   const by = new Map(rows.map((r) => [String(r.fei_number), r]));
+  const inDir = new Set(dir.map((r) => String(r.fei_number)));
   for (const c of cells) {
     if (!c.isConnected) continue;
     const r = by.get(c.dataset.facShip);
     c.classList.remove("muted");
-    c.innerHTML = r ? `${r.lines_total} line${r.lines_total === 1 ? "" : "s"} <span class="muted small">last ${fmtDate(r.last_seen)}</span>` : `<span class="muted">None since Oct 2021</span>`;
+    c.innerHTML = !ok ? `<span class="muted">Unavailable</span>`
+      : r ? `${r.lines} line${Number(r.lines) === 1 ? "" : "s"} <span class="muted small">last ${fmtDate(r.last_submission)}</span>`
+      : inDir.has(c.dataset.facShip) ? `<span class="muted">Loading from FDA files</span>` : `<span class="muted">None since Oct 2021</span>`;
   }
 }
 // "Yes, it's this supplier" clears the company-name-match note (the facility's FDA data itself stays locked).
