@@ -1384,3 +1384,7 @@ button.tcard:hover { border-color: #9CA3AF; box-shadow: 0 1px 4px rgba(0,0,0,.08
 .fac-pick-list button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: left; background: none; border: 1px solid var(--line, #e2e8f0); border-radius: 8px; padding: 10px 12px; margin: 0 0 6px; font: inherit; cursor: pointer; color: inherit; }
 .fac-pick-list button:hover, .fac-pick-list button:focus { background: var(--hover, #f1f5f9); }
 .fac-pick-search { display: block; margin: 12px 0 6px; }
+.disc-card th { padding: 0; }
+.disc-card button.sort { padding: 10px 12px; }
+.disc-sort-m { display: none; }
+@media (max-width: 600px) { .disc-sort-m { display: flex; flex-direction: column; gap: 4px; margin: 0 0 10px; font-size: 13px; } .disc-sort-m select { width: 100%; } }

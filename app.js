@@ -421,12 +421,14 @@ async function discoveryPage() {
   for (const f of MENU_FACS ?? []) if (f.fei_number && !f.archived_at) { const sup = (MENU_SUPS ?? []).find((x) => x.id === f.supplier_id); if (sup) mine.set(String(f.fei_number), sup); }
   const box = $("#disc-results");
   if (!rows.length) { box.innerHTML = `<div class="card"><p>No manufacturers found for “${esc(term)}”${cc ? ` in ${esc(cName(cc))}` : ""}. Try a shorter or more general word (FDA's product names are like “CORN, HOMINY GRITS”).</p></div>`; return; }
-  box.innerHTML = `<p class="small"><strong>${rows.length}${rows.length === 100 ? "+" : ""} manufacturer${rows.length === 1 ? "" : "s"}</strong> found, most shipments first.</p>
+  box.innerHTML = `<label class="disc-sort-m">Sort by<select id="disc-sort-m">${[["lines:-1", "Most shipment lines"], ["lines:1", "Fewest shipment lines"], ["last:-1", "Shipped most recently"], ["last:1", "Shipped longest ago"], ["risk:-1", "Most FDA problems"], ["risk:1", "Fewest FDA problems"], ["name:1", "Manufacturer A–Z"], ["name:-1", "Manufacturer Z–A"]].map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select></label>
+    <p class="small"><strong>${rows.length}${rows.length === 100 ? "+" : ""} manufacturer${rows.length === 1 ? "" : "s"}</strong> found, most shipments first.</p>
     <div class="card disc-card"><div class="table-wrap"><table class="fac-table stack">
-      <thead><tr><th>Manufacturer</th><th>FEI</th><th>FDA record</th><th>Matching products</th><th>Shipment lines</th><th>Last shipped</th><th></th></tr></thead>
-      <tbody>${rows.map((r, i) => {
+      <thead><tr>${[["name", "Manufacturer"], ["fei", "FEI"], ["risk", "FDA record"], ["prods", "Matching products"], ["lines", "Shipment lines"], ["last", "Last shipped"]]
+        .map(([k, l]) => `<th><button type="button" class="sort${k === "lines" ? " on" : ""}" data-dsort="${k}">${l}<span class="sarrow">${k === "lines" ? " ▼" : ""}</span></button></th>`).join("")}<th></th></tr></thead>
+      <tbody id="disc-body">${rows.map((r, i) => {
         const sup = mine.get(String(r.fei_number)), prods = r.products ?? [];
-        return `<tr>
+        return `<tr data-name="${esc(String(r.name ?? "").toLowerCase())}" data-fei="${esc(r.fei_number)}" data-prods="${prods.length}" data-lines="${Number(r.lines_total) || 0}" data-last="${esc(r.last_seen ?? "")}" data-risk="-1">
           <td><strong>${esc(r.name)}</strong><div class="muted small">${esc([r.city, cName(r.country)].filter(Boolean).join(", "))}</div></td>
           <td data-l="FEI" class="nowrap"><a href="https://datadashboard.fda.gov/oii/firmprofile.htm?FEIs=${esc(r.fei_number)}" target="_blank" rel="noopener">${esc(r.fei_number)} ↗</a></td>
           <td data-l="FDA record" data-disc-risk="${esc(r.fei_number)}"><span class="muted small">Checking FDA…</span></td>
@@ -438,6 +440,26 @@ async function discoveryPage() {
       <p class="help small">Shipment lines are FDA import entry lines for the matching products (one shipment is often several lines), from every US importer, not only VICS. FEI links open the firm's FDA profile.</p>
       <p class="help small">FDA record: inspections, warning letters and other FDA actions for this FEI, and every import refusal of this manufacturer's products (FDA's refusal list plus its shipment records, which name the manufacturer even when FDA filed the refusal under another firm). Import alerts aren't included: FDA doesn't publish them as data.</p></div>`;
   paintDiscoveryRisk(rows.map((r) => r.fei_number));
+  // Phones (no column titles): the same sorting from a "Sort by" list.
+  $("#disc-sort-m", box)?.addEventListener("change", (e) => {
+    const [k, d] = e.target.value.split(":");
+    sortBy.key = k; sortBy.dir = -Number(d); // the click below flips it back to d
+    $(`[data-dsort="${k}"]`, box).click();
+  });
+  // Click a column title to sort by it; click again to reverse (Marcus, Dec 12). Rows are moved, not redrawn, so FDA
+  // tags and open refusal lists stay as they are.
+  const sortBy = { key: "lines", dir: -1 };
+  $$("[data-dsort]", box).forEach((btn) => btn.addEventListener("click", () => {
+    const k = btn.dataset.dsort;
+    sortBy.dir = sortBy.key === k ? -sortBy.dir : (k === "name" || k === "fei" ? 1 : -1);
+    sortBy.key = k;
+    const num = (tr) => Number(tr.dataset[k]) || 0, str = (tr) => tr.dataset[k] ?? "";
+    const cmp = k === "name" || k === "last" ? (a2, b2) => str(a2).localeCompare(str(b2)) : (a2, b2) => num(a2) - num(b2);
+    const body = $("#disc-body", box);
+    [...body.rows].sort((a2, b2) => sortBy.dir * cmp(a2, b2) || Number(b2.dataset.lines) - Number(a2.dataset.lines)).forEach((tr) => body.appendChild(tr));
+    const m = $("#disc-sort-m", box); if (m) m.value = `${k}:${sortBy.dir}`;
+    $$("[data-dsort]", box).forEach((x) => { const on = x.dataset.dsort === k; x.classList.toggle("on", on); $(".sarrow", x).textContent = on ? (sortBy.dir > 0 ? " ▲" : " ▼") : ""; });
+  }));
   box.querySelectorAll("[data-disc-add]").forEach((b) => b.addEventListener("click", async () => {
     const r = rows[Number(b.dataset.discAdd)];
     // New supplier, or another facility (plant) of a supplier already in Vettly (Marcus, Dec 12).
@@ -523,6 +545,9 @@ async function paintDiscoveryRisk(feis) {
     const cls = String(f.last_classification ?? "").match(/\b(OAI|VAI|NAI)\b/)?.[1];
     if (f.inspections && cls) tags.push(`<span class="rp-pill ${cls === "OAI" ? "rp-bad" : cls === "VAI" ? "rp-warn" : "rp-ok"}" title="${cls === "OAI" ? "Official Action Indicated: serious violations" : cls === "VAI" ? "Voluntary Action Indicated: violations found" : "No Action Indicated: no violations"}">Last inspection ${cls}${f.last_inspection ? ` · ${esc(fmtDate(f.last_inspection))}` : ""}</span>`);
     else if (f.inspections) tags.push(`<span class="rp-pill">${f.inspections} inspection${f.inspections === 1 ? "" : "s"}</span>`);
+    // Sort value for "FDA record": FDA actions, then refusals, then the last inspection's result (higher = worse).
+    const clsScore = { OAI: 3, VAI: 2, NAI: 1 }[cls] ?? 0;
+    td.closest("tr").dataset.risk = String(f.actions * 1e6 + f.refusals * 10 + clsScore);
     td.innerHTML = tags.join(" ") || `<span class="rp-pill rp-ok" title="FDA has no inspections, import refusals or warning letters / FDA actions under this FEI. Recalls aren't checked here.">No FDA record</span>`;
   }
   // Refusals dropdown: each refused line for that manufacturer, loaded when opened.
@@ -2096,7 +2121,7 @@ function healthCard(rows) {
 
 // Quiet refresh: every 2 hours (and when the tab comes back after a while) re-check sign-in, re-load the
 // current screen's data unless someone is typing, and offer a reload when a newer app version is published.
-const APP_VERSION = "2026.12.12-17";
+const APP_VERSION = "2026.12.12-18";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
