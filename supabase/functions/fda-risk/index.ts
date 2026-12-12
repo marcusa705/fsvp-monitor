@@ -7,6 +7,9 @@
 // v3: refusals also come from FDA's shipment files (fda_refused_lines, by the manufacturer FEI on each line), merged with
 //     FDA's refusal list by shipment ID, so a refusal FDA filed under another firm's FEI is still counted, once.
 //     Each FDA request is retried (3 tries) when FDA is slow or busy.
+// v5: POST { refusals_for: fei } -> { refusals: [...] }: every refused line for one manufacturer, newest first, with the
+//     product, FDA charge code(s), shipment ID and where it comes from (FDA's refusal list under this FEI, the list under
+//     another firm's FEI, or only FDA's shipment records).
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
@@ -20,7 +23,7 @@ type Row = Record<string, unknown>;
 const pick = (r: Row, k: string) => (r[k] === undefined || r[k] === null || r[k] === "" ? null : String(r[k]));
 const day = (v: string | null) => { if (!v) return null; const d = new Date(v); return isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10); };
 
-async function ddAll(endpoint: string, feis: number[]) {
+async function ddAll(endpoint: string, feis: number[], filters?: Record<string, unknown>) {
   const all: Row[] = [];
   for (let start = 1; ; start += 5000) {
     let j: { result?: unknown } | null = null, last = "";
@@ -30,7 +33,7 @@ async function ddAll(endpoint: string, feis: number[]) {
       try {
         const res = await fetch(`${DD_BASE}/${endpoint}`, { method: "POST", signal: ctl.signal,
           headers: { "Content-Type": "application/json", "Authorization-User": DD_USER!, "Authorization-Key": DD_KEY! },
-          body: JSON.stringify({ start, rows: 5000, sort: "", sortorder: "DESC", filters: { FEINumber: feis }, columns: [] }) });
+          body: JSON.stringify({ start, rows: 5000, sort: "", sortorder: "DESC", filters: filters ?? { FEINumber: feis }, columns: [] }) });
         if (res.ok) j = await res.json(); else last = `HTTP ${res.status}`;
       } catch (e) { last = String(e); } finally { clearTimeout(t); }
     }
@@ -101,6 +104,30 @@ async function riskByFei(feis: number[]) {
   return out;
 }
 
+async function refusalsFor(fei: number) {
+  const listed = await ddAll("import_refusals", [fei]);
+  const { data: files, error } = await db.from("fda_refused_lines").select("shipment_id,refused_on,disposition").eq("fei", fei).limit(5000);
+  if (error) throw new Error(`refused lines: ${error.message}`);
+  const row = (r: Row, source: string) => ({
+    shipment_id: pick(r, "ShipmentID"), date: day(pick(r, "RefusalDate")), product: pick(r, "ProductCodeDescription"),
+    product_code: pick(r, "ProductCode"), charges: pick(r, "RefusalCharges"), fda_sampled: pick(r, "FDASampleAnalysis")?.trim() === "Yes",
+    filed_under_fei: pick(r, "FEINumber"), filed_under_name: pick(r, "FirmName"), source });
+  const out = listed.map((r) => row(r, "list"));
+  const have = new Set(out.map((r) => r.shipment_id));
+  const missing = (files ?? []).filter((f) => !have.has(f.shipment_id));
+  // A refused line FDA filed under another firm: find it on FDA's list by shipment ID.
+  const other = new Map<string, Row>();
+  for (let i = 0; i < missing.length; i += 100) {
+    for (const r of await ddAll("import_refusals", [], { ShipmentID: missing.slice(i, i + 100).map((m) => m.shipment_id) })) other.set(String(r.ShipmentID), r);
+  }
+  for (const m of missing) {
+    const r = other.get(m.shipment_id);
+    out.push(r ? row(r, "other_fei") : { shipment_id: m.shipment_id, date: m.refused_on, product: null, product_code: null, charges: null,
+      fda_sampled: false, filed_under_fei: null, filed_under_name: null, source: "shipment_record", disposition: m.disposition } as ReturnType<typeof row>);
+  }
+  return out.sort((a, b) => String(b.date ?? "").localeCompare(String(a.date ?? "")) || String(a.shipment_id).localeCompare(String(b.shipment_id)));
+}
+
 async function staff(req: Request) {
   const token = req.headers.get("Authorization")?.replace("Bearer ", "");
   if (!token) return false;
@@ -117,6 +144,12 @@ Deno.serve(async (req) => {
   if (!(await staff(req))) return json({ error: "unauthorized" }, 401);
   if (!DD_USER || !DD_KEY) return json({ error: "unavailable" }, 503);
   const body = await req.json().catch(() => ({}));
+  if (body.refusals_for !== undefined) {
+    const fei = Number(body.refusals_for);
+    if (!Number.isInteger(fei) || fei <= 0) return json({ error: "bad fei" }, 400);
+    try { return json({ refusals: await refusalsFor(fei) }); }
+    catch (e) { return json({ error: /429/.test(String(e)) ? "rate_limited" : "unavailable" }, 502); }
+  }
   const feis = [...new Set((Array.isArray(body.feis) ? body.feis : []).map((x: unknown) => Number(x)).filter((n: number) => Number.isInteger(n) && n > 0))].slice(0, 100) as number[];
   if (!feis.length) return json({ firms: {} });
   const key = [...feis].sort((a, b) => a - b).join(",");

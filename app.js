@@ -467,13 +467,31 @@ async function paintDiscoveryRisk(feis) {
     if (f.actions) tags.push(`<span class="rp-pill rp-bad">${f.actions === 1 ? esc(/warning/i.test(f.last_action_type ?? "") ? "Warning letter" : f.last_action_type || "FDA action") : `${f.actions} FDA actions`}${f.last_action ? ` · ${esc(fmtDate(f.last_action))}` : ""}</span>`);
     if (f.refusals) {
       const extra = f.refusals - (f.refusals_listed ?? f.refusals);
-      tags.push(`<span class="rp-pill rp-bad" title="${extra ? `${f.refusals_listed} on FDA's refusal list for this FEI, ${extra} more refused in FDA's shipment records (filed under another firm, or not on the public list)` : "On FDA's refusal list for this FEI"}">${f.refusals} import refusal${f.refusals === 1 ? "" : "s"}${f.last_refusal ? ` · last ${esc(fmtDate(f.last_refusal))}` : ""}</span>${extra ? `<div class="muted small">${extra} of these only in FDA shipment records</div>` : ""}`);
+      tags.push(`<details class="disc-ref" data-ref-fei="${esc(td.dataset.discRisk)}"><summary><span class="rp-pill rp-bad">${f.refusals} import refusal${f.refusals === 1 ? "" : "s"}${f.last_refusal ? ` · last ${esc(fmtDate(f.last_refusal))}` : ""} ▾</span></summary><div class="disc-ref-list"><span class="muted small">Loading refusals…</span></div></details>${extra ? `<div class="muted small">${extra} of these only in FDA shipment records</div>` : ""}`);
     }
     const cls = String(f.last_classification ?? "").match(/\b(OAI|VAI|NAI)\b/)?.[1];
     if (f.inspections && cls) tags.push(`<span class="rp-pill ${cls === "OAI" ? "rp-bad" : cls === "VAI" ? "rp-warn" : "rp-ok"}" title="${cls === "OAI" ? "Official Action Indicated: serious violations" : cls === "VAI" ? "Voluntary Action Indicated: violations found" : "No Action Indicated: no violations"}">Last inspection ${cls}${f.last_inspection ? ` · ${esc(fmtDate(f.last_inspection))}` : ""}</span>`);
     else if (f.inspections) tags.push(`<span class="rp-pill">${f.inspections} inspection${f.inspections === 1 ? "" : "s"}</span>`);
     td.innerHTML = tags.join(" ") || `<span class="rp-pill rp-ok" title="FDA has no inspections, import refusals or warning letters / FDA actions under this FEI. Recalls aren't checked here.">No FDA record</span>`;
   }
+  // Refusals dropdown: each refused line for that manufacturer, loaded when opened.
+  $$("details.disc-ref").forEach((d) => d.addEventListener("toggle", () => { if (d.open && !d.dataset.loaded) loadDiscRefusals(d); }));
+}
+async function loadDiscRefusals(d) {
+  const box = d.querySelector(".disc-ref-list");
+  box.innerHTML = `<span class="muted small">Loading refusals…</span>`;
+  let list = null;
+  try { const { data, error } = await sb.functions.invoke("fda-risk", { body: { refusals_for: d.dataset.refFei } }); if (!error && data?.refusals) list = data.refusals; } catch { /* below */ }
+  if (!list) { box.innerHTML = `<span class="muted small">FDA is slow to answer.</span> <button type="button" class="link small">Try again</button>`; box.querySelector("button").addEventListener("click", () => loadDiscRefusals(d)); return; }
+  d.dataset.loaded = "1";
+  const where = (r) => r.source === "list" ? "" : r.source === "other_fei"
+    ? `<div class="muted small">FDA filed this under ${esc(r.filed_under_name ?? "another firm")}${r.filed_under_fei ? ` (FEI ${esc(r.filed_under_fei)})` : ""}</div>`
+    : `<div class="muted small">Only in FDA's shipment records (${esc(r.disposition ?? "refused")}); not on FDA's public refusal list, so product and charge aren't published</div>`;
+  box.innerHTML = list.length ? `<ol class="disc-ref-items">${list.map((r) => `<li>
+      <div><strong>${esc(r.date ? fmtDate(r.date) : "Date not given")}</strong>${r.product ? ` · ${esc(r.product)}` : ""}${r.product_code ? ` <span class="muted small">(${esc(r.product_code)})</span>` : ""}</div>
+      <div class="muted small">${r.charges ? `FDA charge ${esc(r.charges)} · ` : ""}${r.fda_sampled ? "FDA tested a sample · " : ""}Shipment ${esc(r.shipment_id ?? "—")}</div>
+      ${where(r)}</li>`).join("")}</ol>
+    <p class="muted small">Charge numbers are FDA's refusal charge codes, as FDA lists them.</p>` : `<span class="muted small">No refusals found.</span>`;
 }
 
 let lastQueue = 0;
@@ -1970,7 +1988,7 @@ function healthCard(rows) {
 
 // Quiet refresh: every 2 hours (and when the tab comes back after a while) re-check sign-in, re-load the
 // current screen's data unless someone is typing, and offer a reload when a newer app version is published.
-const APP_VERSION = "2026.12.12-11";
+const APP_VERSION = "2026.12.12-12";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });

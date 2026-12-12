@@ -1367,3 +1367,10 @@ button.tcard:hover { border-color: #9CA3AF; box-shadow: 0 1px 4px rgba(0,0,0,.08
   .fac-table.stack td:first-child::before, .fac-table.stack td:last-child::before { display: none; }
 }
 .disc-card .rp-pill { font-size: 11px; text-transform: none; white-space: nowrap; margin: 1px 0; }
+.disc-ref summary { list-style: none; cursor: pointer; display: inline-block; }
+.disc-ref summary::-webkit-details-marker { display: none; }
+.disc-ref[open] summary .rp-pill { outline: 2px solid var(--bad-bg); }
+.disc-ref-list { margin-top: 6px; max-height: 320px; overflow: auto; min-width: 240px; }
+.disc-ref-items { margin: 0; padding-left: 18px; }
+.disc-ref-items li { padding: 6px 0; border-bottom: 1px solid var(--line, #eee); white-space: normal; }
+.disc-ref-items li:last-child { border-bottom: 0; }
