@@ -1340,3 +1340,5 @@ button.tcard:hover { border-color: #9CA3AF; box-shadow: 0 1px 4px rgba(0,0,0,.08
 .fac-insp-t { width: 100%; border-collapse: collapse; font-size: 13px; }
 .fac-insp-t td { padding: 6px 8px 6px 0; border-top: 1px solid #F1F5F9; vertical-align: top; }
 @media (max-width: 760px) { .fac-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.fac-match-note { background: #FFFBEB; border: 1px solid #FDE68A; color: #78350F; border-radius: 8px; padding: 8px 12px; font-size: 13px; margin: 10px 0 0; }
+.fac-match-note .link { margin-left: 6px; }

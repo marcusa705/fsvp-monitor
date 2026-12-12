@@ -1865,7 +1865,7 @@ function healthCard(rows) {
 
 // Quiet refresh: every 2 hours (and when the tab comes back after a while) re-check sign-in, re-load the
 // current screen's data unless someone is typing, and offer a reload when a newer app version is published.
-const APP_VERSION = "2026.12.10-13";
+const APP_VERSION = "2026.12.12-1";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
@@ -4942,6 +4942,14 @@ const facPlace = (f) => [f.city, COUNTRY_NAME[f.country] ?? f.country].filter(Bo
 const facFeiLink = (f) => f.fei_number ? `<a href="https://datadashboard.fda.gov/oii/firmprofile.htm?FEIs=${esc(f.fei_number)}" target="_blank" rel="noopener">${esc(f.fei_number)} ↗</a>` : `<span class="muted">No FEI</span>`;
 const facShip = (f) => f.fei_number ? `<span data-fac-ship="${esc(f.fei_number)}" class="muted">…</span>` : `<span class="muted">—</span>`;
 
+// Facilities linked through a company-name match in FDA's shipment records (Dec 12, Marcus): flagged until someone confirms.
+const NAME_MATCH = " · matched by company name";
+const facNameMatch = (f) => String(f.fda_source ?? "").includes(NAME_MATCH);
+const facMatchNote = (f, full = false) => !facNameMatch(f) ? "" : full
+  ? `<div class="fac-match-note" role="note"><strong>Check this match.</strong> This FEI was linked by company name in FDA's shipment records, so it's possible this facility isn't this supplier. Confirm with the supplier (or their FDA registration) before relying on it.
+      ${canEdit() ? `<button type="button" class="link" data-fac-okmatch="${esc(f.id)}">Yes, it's this supplier</button>` : ""}</div>`
+  : `<span class="rp-pill rp-warn" title="Linked by company name in FDA's shipment records. It's possible this isn't this supplier; open the facility to confirm.">Check match</span>`;
+
 function facilityTable(fs, D) {
   const rows = fs.map((f) => ({ f, insp: facEvents(D, f, "inspection"), ref: facEvents(D, f, "import_refusal") }))
     .sort((a, b) => String(b.insp[0]?.event_date ?? "").localeCompare(String(a.insp[0]?.event_date ?? "")) || b.ref.length - a.ref.length || facPlace(a.f).localeCompare(facPlace(b.f)));
@@ -4949,14 +4957,14 @@ function facilityTable(fs, D) {
     <div class="table-wrap"><table class="fac-table">
       <thead><tr><th>Facility</th><th>FEI</th><th>FDA inspections</th><th>Import refusals</th><th>Shipments (FDA)</th><th></th></tr></thead>
       <tbody>${rows.map(({ f, insp, ref }) => `<tr class="click" data-fac-row="${esc(f.id)}" title="Open this facility">
-        <td><strong>${esc(facPlace(f) || "Location not entered")}</strong><div class="muted small">${esc(f.short_name || f.name)}${f.fda_locked ? ` · <span title="${esc(f.fda_source ?? "From FDA records")}">From FDA</span>` : ""}</div></td>
+        <td><strong>${esc(facPlace(f) || "Location not entered")}</strong> ${facMatchNote(f)}<div class="muted small">${esc(f.short_name || f.name)}${f.fda_locked ? ` · <span title="${esc(f.fda_source ?? "From FDA records")}">From FDA</span>` : ""}</div></td>
         <td class="nowrap">${facFeiLink(f)}</td>
         <td class="nowrap">${insp.length ? `${insp.length} · <span class="rp-pill ${facTone(insp[0].classification)}">${esc(String(insp[0].classification ?? "").match(/\b(OAI|VAI|NAI)\b/)?.[1] ?? "—")}</span> <span class="muted small">${fmtDate(insp[0].event_date)}</span>` : `<span class="muted">None</span>`}</td>
         <td class="nowrap">${ref.length ? `<span class="rp-pill rp-bad">${ref.length}</span> <span class="muted small">last ${fmtDate(ref[0].event_date)}</span>` : `<span class="muted">None</span>`}</td>
         <td class="nowrap">${facShip(f)}</td>
         <td class="nowrap">${canEdit() ? `<button type="button" class="link" data-fac-edit="${esc(f.id)}">Edit</button>` : ""}</td></tr>`).join("")}</tbody>
     </table></div>
-    <p class="help small">Inspections and refusals are FDA's records for each facility's FEI. Shipments are FDA import entry lines since Oct 2021. Click a facility for details.</p>
+    <p class="help small">Inspections and refusals are FDA's records for each facility's FEI. Shipments are FDA import entry lines since Oct 2021. Click a facility for details.${rows.some(({ f }) => facNameMatch(f)) ? " <strong>Check match</strong> = linked by company name, so it may not be this supplier; open it to confirm." : ""}</p>
   </section>`;
 }
 
@@ -4968,6 +4976,7 @@ function facilityCard(f, D) {
     <div class="fac-card-head"><div><h3>${esc(facPlace(f) || f.name)}</h3>
       <div class="muted small">${esc(f.name)}${f.fda_locked ? ` · <span class="fac-lock" title="${esc(f.fda_source ?? "From FDA records")}">From FDA</span>` : ""}</div></div>
       ${canEdit() ? `<button type="button" class="link" data-fac-edit="${esc(f.id)}">Edit</button>` : ""}</div>
+    ${facMatchNote(f, true)}
     <div class="fac-stats">
       ${stat("FEI", facFeiLink(f))}
       ${stat("FDA inspections", insp.length ? `${insp.length} <span class="rp-pill ${facTone(insp[0].classification)}">${esc(String(insp[0].classification ?? "").match(/\b(OAI|VAI|NAI)\b/)?.[1] ?? "—")}</span>` : "None")}
@@ -5000,6 +5009,18 @@ async function paintFacilityFda() {
     c.innerHTML = r ? `${r.lines_total} line${r.lines_total === 1 ? "" : "s"} <span class="muted small">last ${fmtDate(r.last_seen)}</span>` : `<span class="muted">None since Oct 2021</span>`;
   }
 }
+// "Yes, it's this supplier" clears the company-name-match note (the facility's FDA data itself stays locked).
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest?.("[data-fac-okmatch]"); if (!b) return;
+  const D = await loadAll(), f = (D.facilities ?? []).find((x) => x.id === b.dataset.facOkmatch);
+  if (!f) return;
+  b.disabled = true;
+  try {
+    await q(sb.from("supplier_facilities").update({ fda_source: String(f.fda_source).replace(NAME_MATCH, ` · match confirmed by ${me?.email ?? "staff"} ${new Date().toISOString().slice(0, 10)}`) }).eq("id", f.id));
+    toast("Thanks, the match is confirmed.");
+    route();
+  } catch (err) { b.disabled = false; toast("Couldn't save: " + (err.message ?? err), 6000); }
+});
 // Clicking a row in the facilities table opens that facility (same as picking it in the dropdown).
 document.addEventListener("click", (e) => {
   if (e.target.closest("a, button")) return;
