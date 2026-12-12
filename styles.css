@@ -1366,3 +1366,4 @@ button.tcard:hover { border-color: #9CA3AF; box-shadow: 0 1px 4px rgba(0,0,0,.08
   .fac-table.stack td:first-child, .fac-table.stack td:last-child { padding-inline-start: 0; }
   .fac-table.stack td:first-child::before, .fac-table.stack td:last-child::before { display: none; }
 }
+.disc-card .rp-pill { font-size: 11px; text-transform: none; white-space: nowrap; margin: 1px 0; }

@@ -407,23 +407,45 @@ async function discoveryPage() {
   if (!rows.length) { box.innerHTML = `<div class="card"><p>No manufacturers found for “${esc(term)}”${cc ? ` in ${esc(cName(cc))}` : ""}. Try a shorter or more general word (FDA's product names are like “CORN, HOMINY GRITS”).</p></div>`; return; }
   box.innerHTML = `<p class="small"><strong>${rows.length}${rows.length === 100 ? "+" : ""} manufacturer${rows.length === 1 ? "" : "s"}</strong> found, most shipments first.</p>
     <div class="card disc-card"><div class="table-wrap"><table class="fac-table stack">
-      <thead><tr><th>Manufacturer</th><th>FEI</th><th>Matching products</th><th>Shipment lines</th><th>Last shipped</th><th></th></tr></thead>
+      <thead><tr><th>Manufacturer</th><th>FEI</th><th>FDA record</th><th>Matching products</th><th>Shipment lines</th><th>Last shipped</th><th></th></tr></thead>
       <tbody>${rows.map((r, i) => {
         const sup = mine.get(String(r.fei_number)), prods = r.products ?? [];
         return `<tr>
           <td><strong>${esc(r.name)}</strong><div class="muted small">${esc([r.city, cName(r.country)].filter(Boolean).join(", "))}</div></td>
           <td data-l="FEI" class="nowrap"><a href="https://datadashboard.fda.gov/oii/firmprofile.htm?FEIs=${esc(r.fei_number)}" target="_blank" rel="noopener">${esc(r.fei_number)} ↗</a></td>
+          <td data-l="FDA record" data-disc-risk="${esc(r.fei_number)}"><span class="muted small">Checking FDA…</span></td>
           <td data-l="Products">${prods.slice(0, 2).map((p) => `<div>${esc(p.desc)} <span class="muted small">(${esc(p.code)})</span></div>`).join("")}${prods.length > 2 ? `<div class="muted small">+${prods.length - 2} more</div>` : ""}</td>
           <td data-l="Shipment lines" class="nowrap">${r.lines_total}</td>
           <td data-l="Last shipped" class="nowrap">${fmtDate(r.last_seen)}</td>
           <td class="nowrap">${sup ? `<a href="#/suppliers/${esc(sup.id)}/overview">In Vettly →</a>` : canEdit() ? `<button type="button" class="link" data-disc-add="${i}">Add as supplier</button>` : ""}</td></tr>`;
       }).join("")}</tbody></table></div>
-      <p class="help small">Shipment lines are FDA import entry lines for the matching products (one shipment is often several lines), from every US importer, not only VICS. FEI links open the firm's FDA profile.</p></div>`;
+      <p class="help small">Shipment lines are FDA import entry lines for the matching products (one shipment is often several lines), from every US importer, not only VICS. FEI links open the firm's FDA profile.</p>
+      <p class="help small">FDA record: inspections, import refusals and warning letters or other FDA actions filed under this FEI, from FDA's Data Dashboard. Import alerts aren't included (FDA doesn't publish them as data), and FDA sometimes files a refusal under another FEI, so check the FDA profile before approving.</p></div>`;
+  paintDiscoveryRisk(rows.map((r) => r.fei_number));
   box.querySelectorAll("[data-disc-add]").forEach((b) => b.addEventListener("click", () => {
     const r = rows[Number(b.dataset.discAdd)];
     openAddSupplier({ fdaFirm: { name: r.name, fei: String(r.fei_number), city: r.city, country: r.country, address: [r.line1, r.city].filter(Boolean).join(", "),
       full_address: [r.line1, r.line2, r.city, cName(r.country)].filter(Boolean).join("\n"), inspections: 0, recalls: 0, refusals: 0 } });
   }));
+}
+
+// FDA record tag per result (fda-risk: FDA Data Dashboard by FEI). Shows nothing it can't back up: if FDA doesn't answer
+// in full, the cell says the check is unavailable rather than "no findings".
+async function paintDiscoveryRisk(feis) {
+  const cells = () => $$("[data-disc-risk]");
+  let firms = null;
+  try { const { data, error } = await sb.functions.invoke("fda-risk", { body: { feis: feis.slice(0, 100) } }); if (!error && data?.firms) firms = data.firms; } catch { /* shown below */ }
+  for (const td of cells()) {
+    const f = firms?.[td.dataset.discRisk];
+    if (!f) { td.innerHTML = `<span class="muted small">FDA check unavailable, try again later</span>`; continue; }
+    const tags = [];
+    if (f.actions) tags.push(`<span class="rp-pill rp-bad">${f.actions === 1 ? esc(/warning/i.test(f.last_action_type ?? "") ? "Warning letter" : f.last_action_type || "FDA action") : `${f.actions} FDA actions`}${f.last_action ? ` · ${esc(fmtDate(f.last_action))}` : ""}</span>`);
+    if (f.refusals) tags.push(`<span class="rp-pill rp-bad">${f.refusals} import refusal${f.refusals === 1 ? "" : "s"}${f.last_refusal ? ` · last ${esc(fmtDate(f.last_refusal))}` : ""}</span>`);
+    const cls = String(f.last_classification ?? "").match(/\b(OAI|VAI|NAI)\b/)?.[1];
+    if (f.inspections && cls) tags.push(`<span class="rp-pill ${cls === "OAI" ? "rp-bad" : cls === "VAI" ? "rp-warn" : "rp-ok"}" title="${cls === "OAI" ? "Official Action Indicated: serious violations" : cls === "VAI" ? "Voluntary Action Indicated: violations found" : "No Action Indicated: no violations"}">Last inspection ${cls}${f.last_inspection ? ` · ${esc(fmtDate(f.last_inspection))}` : ""}</span>`);
+    else if (f.inspections) tags.push(`<span class="rp-pill">${f.inspections} inspection${f.inspections === 1 ? "" : "s"}</span>`);
+    td.innerHTML = tags.join(" ") || `<span class="rp-pill rp-ok">No FDA findings</span>`;
+  }
 }
 
 let lastQueue = 0;
@@ -1920,7 +1942,7 @@ function healthCard(rows) {
 
 // Quiet refresh: every 2 hours (and when the tab comes back after a while) re-check sign-in, re-load the
 // current screen's data unless someone is typing, and offer a reload when a newer app version is published.
-const APP_VERSION = "2026.12.12-4";
+const APP_VERSION = "2026.12.12-5";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
