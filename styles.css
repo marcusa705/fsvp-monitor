@@ -1349,7 +1349,7 @@ button.tcard:hover { border-color: #9CA3AF; box-shadow: 0 1px 4px rgba(0,0,0,.08
 .disc-form input, .disc-form select { font-weight: 400; }
 .disc-card { padding: 0; overflow: hidden; }
 .disc-card .help { padding: 8px 14px 12px; margin: 0; }
-/* Phones (Dec 12): facility bar wraps; new tables stack as cards (see .stack); no Print button */
+/* Phones (Dec 12): facility bar wraps; new tables stack as cards (see .stack); Print sits under the supplier name */
 @media (max-width: 600px) {
   .fac-bar { flex-wrap: wrap; }
   .fac-pills { flex-wrap: wrap; overflow: visible; }
