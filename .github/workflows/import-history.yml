@@ -39,4 +39,6 @@ jobs:
           ONLY_MONTHS: ${{ inputs.only_months }}
           MAX_FILES: ${{ inputs.max_files }}
           TIME_BUDGET_MIN: "300"
-        run: python3 import-job/ingest.py
+        run: |
+          pip install --quiet inflate64==1.0.4   # Deflate64 zips (some FDA files use it)
+          python3 import-job/ingest.py

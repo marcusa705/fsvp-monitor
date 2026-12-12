@@ -115,9 +115,17 @@ def member_chunks(url, m):
     """Yield decompressed bytes of one zip member, streamed."""
     hdr = get_range(url, m["off"], m["off"] + 29)
     start = m["off"] + 30 + int.from_bytes(hdr[26:28], "little") + int.from_bytes(hdr[28:30], "little")
-    if m["method"] not in (0, 8):
+    if m["method"] not in (0, 8, 9):
         raise RuntimeError(f"unsupported compression {m['method']} in {m['name']}")
-    d = zlib.decompressobj(-15) if m["method"] == 8 else None
+    if m["method"] == 9:  # Deflate64: FDA zipped some files this way (e.g. 2025-03, week 10)
+        import inflate64
+        class _D64:
+            def __init__(self): self.i = inflate64.Inflater()
+            def decompress(self, b): return self.i.inflate(b)
+            def flush(self): return b""
+        d = _D64()
+    else:
+        d = zlib.decompressobj(-15) if m["method"] == 8 else None
     with http(url, headers={"Range": f"bytes={start}-{start + m['csize'] - 1}"}, timeout=300) as r:
         while True:
             buf = r.read(1 << 20)
@@ -291,9 +299,10 @@ def parse_line(line):
 
 
 DIR_KEY = "dir:v1"  # coverage key for the FDA firm directory (fda_firms)
+PROD_KEY = "prod:v1"  # coverage key for the product index (fda_firm_products), for Product discovery
 
 
-def dir_add(block, agg):
+def dir_add(block, agg, prod=None):
     """Tally every food manufacturer FEI in a block of complete lines (industry codes 02-52 and 54 = foods and
     dietary supplements; 53 cosmetics and everything from 55 on are skipped)."""
     for line in block.split(b"\n"):
@@ -309,6 +318,17 @@ def dir_add(block, agg):
         if not fei.isdigit():
             continue
         day = c[2][:10]  # submission date: always filled and sane (arrival dates can be 1900 or 2036)
+        if prod is not None:
+            k = (fei, c[5])
+            p = prod.get(k)
+            if p is None:
+                prod[k] = [c[6], 1, day, day]
+            else:
+                p[1] += 1
+                if day < p[2]: p[2] = day
+                if day > p[3]: p[3] = day; p[0] = c[6]
+        if agg is None:
+            continue
         a = agg.get(fei)
         if a is None:
             agg[fei] = [c[8], c[9], c[10], c[11], c[12], day, day, 1, c[6]]
@@ -330,6 +350,15 @@ def dir_send(month, agg):
     return len(rows)
 
 
+def prod_send(month, prod):
+    dec = lambda b: b.decode("cp1252", errors="replace").strip()
+    day = lambda b: b.decode().replace("/", "-")
+    rows = [{"fei": int(fei), "code": code.decode(), "desc": dec(p[0]), "lines": p[1], "first": day(p[2]), "last": day(p[3])} for (fei, code), p in prod.items()]
+    for i in range(0, len(rows), 3000):
+        vettly("products", month=month, rows=rows[i:i + 3000])
+    return len(rows)
+
+
 def scan_file(month, head, matcher, keys):
     file_name = f"Shipment-Details-{month}.zip"
     url = BASE + file_name
@@ -337,8 +366,9 @@ def scan_file(month, head, matcher, keys):
     vettly("file_start", file=file_name, etag=head["etag"], size=head["size"], last_modified=head["last_modified"],
            runner=os.environ.get("GITHUB_RUN_ID"))
     scanned, kept, batch, counts = 0, 0, [], {}
-    want_dir = DIR_KEY in keys
-    agg = {}
+    want_dir, want_prod = DIR_KEY in keys, PROD_KEY in keys
+    agg = {} if want_dir else None
+    prod = {} if want_prod else None
 
     def flush():
         nonlocal batch
@@ -366,8 +396,8 @@ def scan_file(month, head, matcher, keys):
                 header_checked = True
                 scanned -= 1
             scanned += block.count(b"\n")
-            if want_dir:
-                dir_add(block, agg)
+            if want_dir or want_prod:
+                dir_add(block, agg, prod)
             if not matcher.rx:
                 continue
             seen = set()
@@ -397,11 +427,13 @@ def scan_file(month, head, matcher, keys):
                     flush()
         if carry.strip():
             scanned += 1
-            if want_dir:
-                dir_add(carry + b"\n", agg)
+            if want_dir or want_prod:
+                dir_add(carry + b"\n", agg, prod)
     flush()
     if want_dir:
         counts["firms"] = dir_send(month, agg)
+    if want_prod:
+        counts["products"] = prod_send(month, prod)
     secs = round(time.time() - t0, 1)
     vettly("file_done", file=file_name, etag=head["etag"], rows_scanned=scanned, rows_kept=kept, seconds=secs, keys=sorted(keys))
     log(f"{file_name}: scanned {scanned:,} rows, kept {kept} {counts} in {secs}s")
@@ -429,10 +461,10 @@ def months():
 
 def main():
     cfg = vettly("config")
-    all_keys = {f"fei:{f['fei_number']}" for f in cfg["feis"]} | {f"name2:{s['supplier_id']}" for s in cfg["names"]} | {DIR_KEY}
+    all_keys = {f"fei:{f['fei_number']}" for f in cfg["feis"]} | {f"name2:{s['supplier_id']}" for s in cfg["names"]} | {DIR_KEY, PROD_KEY}
     log(f"{len({f['fei_number'] for f in cfg['feis']})} FEIs, {len(cfg['names'])} suppliers to match")
     files = {f["file_name"]: f for f in cfg["files"]}
-    done = 0
+    done, failed = 0, []
     for month in (ONLY_MONTHS or list(months())):
         if time.time() - T0 > TIME_BUDGET or (MAX_FILES and done >= MAX_FILES):
             log("stopping here (time or file limit); the next run continues")
@@ -453,9 +485,12 @@ def main():
         except Exception as e:
             log(f"{name}: FAILED {e}")
             vettly("file_error", file=name, error=str(e))
-            raise
+            failed.append(name)
+            continue
         done += 1
-    log(f"finished: {done} file(s) processed")
+    log(f"finished: {done} file(s) processed" + (f", {len(failed)} failed: {', '.join(failed)}" if failed else ""))
+    if failed:
+        sys.exit(1)  # the run shows as failed (so someone looks), after every other file was processed
 
 
 if __name__ == "__main__":
