@@ -353,6 +353,7 @@ function route() {
     "": homePage,
     home: homePage,
     reporting: reportingPage,
+    discovery: discoveryPage,
     fsvp: () => (id === "compare" ? compareSuppliers() : fsvpMatrix()),
     command: commandCenter,
     program: programPage,
@@ -371,6 +372,60 @@ function route() {
   };
   (pages[page] ?? homePage)().then(() => { wireAlertDone(); refreshCount(); }).catch((e) => { console.error(e); view.innerHTML = `<div class="card"><h2>Something went wrong</h2><p>${esc(e.message)}</p><p><a href="#/home">Back to Home</a></p></div>`; });
 }
+const ISO_COUNTRIES = "AD AE AF AG AI AL AM AO AR AS AT AU AW AZ BA BB BD BE BF BG BH BI BJ BM BN BO BR BS BT BW BY BZ CA CD CF CG CH CI CK CL CM CN CO CR CU CV CW CY CZ DE DJ DK DM DO DZ EC EE EG ER ES ET FI FJ FK FM FO FR GA GB GD GE GH GI GL GM GN GQ GR GT GU GW GY HK HN HR HT HU ID IE IL IN IQ IR IS IT JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MG MH MK ML MM MN MO MP MR MS MT MU MV MW MX MY MZ NA NC NE NG NI NL NO NP NR NZ OM PA PE PF PG PH PK PL PS PT PW PY QA RO RS RU RW SA SB SC SD SE SG SI SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TG TH TJ TL TM TN TO TR TT TV TW TZ UA UG US UY UZ VC VE VG VN VU WS XK YE ZA ZM ZW";
+// ---------- Product discovery (Dec 12, Marcus): search a product, see which foreign manufacturers ship it to the US ----------
+// Source: FDA import entry records since Oct 2021 (fda_firm_products + fda_firms, loaded nightly by import-job/ingest.py).
+async function discoveryPage() {
+  const P = qs(), term = (P.get("q") ?? "").trim(), cc = (P.get("country") ?? "").toUpperCase(), since = P.get("since") ?? "";
+  const cName = (c) => COUNTRY_NAME[c] ?? (() => { try { return new Intl.DisplayNames(["en"], { type: "region" }).of(c); } catch { return c; } })();
+  const countries = ISO_COUNTRIES.split(" ").map((c) => [c, cName(c)]).sort((a, b) => a[1].localeCompare(b[1]));
+  view.innerHTML = `<h1>Product discovery</h1>
+    <p class="muted">Find foreign manufacturers that ship a product to the US, from FDA's import records since October 2021.</p>
+    <form class="card disc-form" id="disc-form">
+      <label class="disc-q">Product<input name="q" value="${esc(term)}" placeholder="e.g. corn grits, coconut milk, olive oil, or an FDA product code" autocomplete="off" required></label>
+      <label>Country<select name="country"><option value="">Any country</option>${countries.map(([c, n]) => `<option value="${c}" ${c === cc ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></label>
+      <label>Shipped<select name="since"><option value="">Any time since Oct 2021</option><option value="365" ${since === "365" ? "selected" : ""}>In the last 12 months</option><option value="730" ${since === "730" ? "selected" : ""}>In the last 2 years</option></select></label>
+      <button class="primary" type="submit">Search</button>
+    </form>
+    <div id="disc-results">${term ? `<p class="muted">Searching FDA records…</p>` : ""}</div>`;
+  $("#disc-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target), p = new URLSearchParams();
+    for (const k of ["q", "country", "since"]) if (String(f.get(k) ?? "").trim()) p.set(k, String(f.get(k)).trim());
+    location.hash = `#/discovery?${p}`;
+  });
+  if (!term) return;
+  const sinceDate = since ? new Date(Date.now() - Number(since) * 864e5).toISOString().slice(0, 10) : null;
+  let rows;
+  try { rows = await q(sb.rpc("discover_products", { p_q: term, p_country: cc || null, p_since: sinceDate })); }
+  catch (e) { $("#disc-results").innerHTML = `<div class="card"><p>Couldn't search FDA records right now: ${esc(e.message ?? e)}</p></div>`; return; }
+  // Manufacturers already in Vettly (by supplier or facility FEI).
+  const mine = new Map();
+  for (const sup of MENU_SUPS ?? []) if (sup.fei_number) mine.set(String(sup.fei_number), sup);
+  for (const f of MENU_FACS ?? []) if (f.fei_number && !f.archived_at) { const sup = (MENU_SUPS ?? []).find((x) => x.id === f.supplier_id); if (sup) mine.set(String(f.fei_number), sup); }
+  const box = $("#disc-results");
+  if (!rows.length) { box.innerHTML = `<div class="card"><p>No manufacturers found for “${esc(term)}”${cc ? ` in ${esc(cName(cc))}` : ""}. Try a shorter or more general word (FDA's product names are like “CORN, HOMINY GRITS”).</p></div>`; return; }
+  box.innerHTML = `<p class="small"><strong>${rows.length}${rows.length === 100 ? "+" : ""} manufacturer${rows.length === 1 ? "" : "s"}</strong> found, most shipments first.</p>
+    <div class="card disc-card"><div class="table-wrap"><table class="fac-table">
+      <thead><tr><th>Manufacturer</th><th>FEI</th><th>Matching products</th><th>Shipment lines</th><th>Last shipped</th><th></th></tr></thead>
+      <tbody>${rows.map((r, i) => {
+        const sup = mine.get(String(r.fei_number)), prods = r.products ?? [];
+        return `<tr>
+          <td><strong>${esc(r.name)}</strong><div class="muted small">${esc([r.city, cName(r.country)].filter(Boolean).join(", "))}</div></td>
+          <td class="nowrap"><a href="https://datadashboard.fda.gov/oii/firmprofile.htm?FEIs=${esc(r.fei_number)}" target="_blank" rel="noopener">${esc(r.fei_number)} ↗</a></td>
+          <td>${prods.slice(0, 2).map((p) => `<div>${esc(p.desc)} <span class="muted small">(${esc(p.code)})</span></div>`).join("")}${prods.length > 2 ? `<div class="muted small">+${prods.length - 2} more</div>` : ""}</td>
+          <td class="nowrap">${r.lines_total}</td>
+          <td class="nowrap">${fmtDate(r.last_seen)}</td>
+          <td class="nowrap">${sup ? `<a href="#/suppliers/${esc(sup.id)}/overview">In Vettly →</a>` : canEdit() ? `<button type="button" class="link" data-disc-add="${i}">Add as supplier</button>` : ""}</td></tr>`;
+      }).join("")}</tbody></table></div>
+      <p class="help small">Shipment lines are FDA import entry lines for the matching products (one shipment is often several lines), from every US importer, not only VICS. FEI links open the firm's FDA profile.</p></div>`;
+  box.querySelectorAll("[data-disc-add]").forEach((b) => b.addEventListener("click", () => {
+    const r = rows[Number(b.dataset.discAdd)];
+    openAddSupplier({ fdaFirm: { name: r.name, fei: String(r.fei_number), city: r.city, country: r.country, address: [r.line1, r.city].filter(Boolean).join(", "),
+      full_address: [r.line1, r.line2, r.city, cName(r.country)].filter(Boolean).join("\n"), inspections: 0, recalls: 0, refusals: 0 } });
+  }));
+}
+
 let lastQueue = 0;
 function refreshCount() { const el = $("#queue-count"); if (!el) return; el.textContent = lastQueue; el.classList.toggle("hidden", !lastQueue); }
 
@@ -1865,7 +1920,7 @@ function healthCard(rows) {
 
 // Quiet refresh: every 2 hours (and when the tab comes back after a while) re-check sign-in, re-load the
 // current screen's data unless someone is typing, and offer a reload when a newer app version is published.
-const APP_VERSION = "2026.12.12-1";
+const APP_VERSION = "2026.12.12-2";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
