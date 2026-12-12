@@ -1374,5 +1374,4 @@ button.tcard:hover { border-color: #9CA3AF; box-shadow: 0 1px 4px rgba(0,0,0,.08
 .disc-ref-items { margin: 0; padding-left: 18px; }
 .disc-ref-items li { padding: 6px 0; border-bottom: 1px solid var(--line, #eee); white-space: normal; }
 .disc-ref-items li:last-child { border-bottom: 0; }
-.disc-fresh { display: inline-block; margin: 0 0 12px; padding: 8px 12px; border-radius: 8px; background: var(--warn-bg); color: var(--text, inherit); font-size: 14px; }
-.disc-fresh a { margin-left: 4px; }
+#disc-fresh { margin: 0 0 var(--space-4); }

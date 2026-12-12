@@ -394,7 +394,7 @@ async function discoveryPage() {
   const countries = ISO_COUNTRIES.split(" ").map((c) => [c, cName(c)]).sort((a, b) => a[1].localeCompare(b[1]));
   view.innerHTML = `<h1>Product discovery</h1>
     <p class="muted">Find foreign manufacturers that ship a product to the US, from FDA's import records since October 2021.</p>
-    ${myRole === "admin" ? `<p class="disc-fresh" id="disc-fresh"></p>` : ""}
+    ${myRole === "admin" ? `<section class="card fda-health" id="disc-fresh" aria-live="polite"><div class="hl-row"><span class="hl-dot hl-wait" aria-hidden="true"></span><div class="hl-main"><strong>Checking FDA shipment data…</strong></div></div></section>` : ""}
     <form class="card disc-form" id="disc-form">
       <label class="disc-q">Product<input name="q" value="${esc(term)}" placeholder="e.g. corn grits, coconut milk, olive oil, or an FDA product code" autocomplete="off" required></label>
       <label>Country<select name="country"><option value="">Any country</option>${countries.map(([c, n]) => `<option value="${c}" ${c === cc ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></label>
@@ -483,16 +483,25 @@ async function paintDiscoveryRisk(feis) {
 async function paintDiscoveryFreshness() {
   const el = $("#disc-fresh"); if (!el) return;
   const { data } = await sb.from("ingested_files").select("file_name,status,finished_at");
-  if (!el.isConnected || !data) return;
+  if (!el.isConnected) return;
+  if (!data) { el.innerHTML = `<div class="hl-row"><span class="hl-dot hl-bad" aria-hidden="true"></span><div class="hl-main"><strong>Couldn't read the FDA shipment data status</strong></div><button type="button" class="link" id="disc-fresh-now">Check now</button></div>`; $("#disc-fresh-now").addEventListener("click", paintDiscoveryFreshness); return; }
   const months = [];
   const end = new Date(Date.now() - 7 * 864e5); end.setUTCDate(1); end.setUTCMonth(end.getUTCMonth() - 1);
   for (const d = new Date(Date.UTC(2021, 9, 1)); d <= end; d.setUTCMonth(d.getUTCMonth() + 1)) months.push(d.toISOString().slice(0, 7));
   const done = data.filter((f) => f.status === "done");
   const doneM = new Set(done.map((f) => f.file_name.slice(17, 24)));
   const loaded = months.filter((m) => doneM.has(m));
+  const loading = data.filter((f) => f.status === "running").length;
   const last = done.map((f) => f.finished_at).filter(Boolean).sort().pop();
-  const latest = loaded.length ? new Date(loaded[loaded.length - 1] + "-15").toLocaleDateString([], { month: "short", year: "numeric" }) : null;
-  el.innerHTML = `<strong>FDA data last refreshed:</strong> ${last ? esc(fmtDateTime(last)) : "never"} · ${loaded.length} of ${months.length} months loaded${latest ? `, latest ${esc(latest)}` : ""}${loaded.length < months.length ? " (the rest load automatically)" : ""} · <a href="#/admin/system">System health</a>`;
+  const latest = loaded.length ? new Date(loaded[loaded.length - 1] + "-15").toLocaleDateString([], { month: "long", year: "numeric" }) : null;
+  const complete = loaded.length === months.length, fresh = last && Date.now() - new Date(last) < 3 * 864e5;
+  const state = complete && fresh ? "ok" : "warn";
+  const title = complete && fresh ? "FDA shipment data is up to date" : !complete ? "FDA shipment data: still loading" : "FDA shipment data: not refreshed in 3 days";
+  el.innerHTML = `<div class="hl-row"><span class="hl-dot hl-${state}" aria-hidden="true"></span><div class="hl-main"><strong>${title}</strong>
+      <div class="muted small">Last refresh ${last ? esc(fmtDateTime(last)) : "never"} · ${loaded.length} of ${months.length} months loaded${latest ? ` · latest ${esc(latest)}` : ""}${loading ? ` · ${loading} loading now` : ""}</div>
+      <div class="muted small">${complete ? "Next refresh: when FDA posts next month's records (usually in the first days of the month); checked daily" : "The remaining months load automatically; searches already cover every loaded month"} · <a href="#/admin/system">System health</a></div></div>
+    <button type="button" class="link" id="disc-fresh-now">Check now</button></div>`;
+  $("#disc-fresh-now").addEventListener("click", () => { el.querySelector(".hl-dot").className = "hl-dot hl-wait"; paintDiscoveryFreshness(); });
 }
 async function loadDiscRefusals(d) {
   const box = d.querySelector(".disc-ref-list");
@@ -2005,7 +2014,7 @@ function healthCard(rows) {
 
 // Quiet refresh: every 2 hours (and when the tab comes back after a while) re-check sign-in, re-load the
 // current screen's data unless someone is typing, and offer a reload when a newer app version is published.
-const APP_VERSION = "2026.12.12-14";
+const APP_VERSION = "2026.12.12-15";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
