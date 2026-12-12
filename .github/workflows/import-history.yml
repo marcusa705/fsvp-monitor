@@ -22,8 +22,10 @@ permissions:
   contents: read
   id-token: write   # GitHub sign-in token that Vettly checks; no stored secret
 
+# One load at a time. Several at once overload Vettly's database (Dec 12: nine parallel loads made app pages time
+# out). Each run picks up where the last stopped, so queued runs lose nothing.
 concurrency:
-  group: fda-import-history-${{ inputs.only_months || 'all' }}
+  group: fda-import-history
   cancel-in-progress: false
 
 jobs:

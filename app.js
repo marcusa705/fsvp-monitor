@@ -67,7 +67,9 @@ const fdaProfile = (fei) => `https://datadashboard.fda.gov/oii/firmprofile.htm?F
 const go = (hash) => { location.hash = hash; };
 const qs = () => new URLSearchParams(location.hash.split("?")[1] ?? "");
 function toast(msg, ms = 3500) { const t = $("#toast"); t.textContent = msg; t.classList.remove("hidden"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.add("hidden"), ms); }
-async function q(promise) { const { data, error } = await promise; if (error) { toast("Error: " + error.message, 7000); throw error; } return data; }
+// A slow or dropped connection (database busy, network blip) is retried by the page loader before anyone sees it.
+const transientErr = (e) => e?.code === "57014" || /statement timeout|timed out|Failed to fetch|NetworkError|Load failed|\b50[234]\b/i.test(String(e?.message ?? e ?? ""));
+async function q(promise) { const { data, error } = await promise; if (error) { if (!transientErr(error)) toast("Error: " + error.message, 7000); throw error; } return data; }
 const formData = (form) => Object.fromEntries([...new FormData(form)].map(([k, v]) => [k, typeof v === "string" ? (v.trim() || null) : v]));
 const opts = (list, sel) => list.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(sel ?? "") ? "selected" : ""}>${esc(l)}</option>`).join("");
 const empty = (title, text, btn = "") => `<div class="empty-box"><strong>${esc(title)}</strong><p>${esc(text)}</p>${btn}</div>`;
@@ -370,7 +372,18 @@ function route() {
     team: team,
     admin: () => ({ email: adminEmail, users: adminUsers, companies: adminCompanies, setup: adminSetup, audit: adminAudit, import: adminImport, system: adminSystem }[id] ?? adminUsers)(),
   };
-  (pages[page] ?? homePage)().then(() => { wireAlertDone(); refreshCount(); }).catch((e) => { console.error(e); view.innerHTML = `<div class="card"><h2>Something went wrong</h2><p>${esc(e.message)}</p><p><a href="#/home">Back to Home</a></p></div>`; });
+  // Up to 2 quiet retries (after 1.5 s, then 4 s) when the database or network is briefly slow.
+  const startHash = location.hash;
+  const run = (tries) => (pages[page] ?? homePage)().then(() => { wireAlertDone(); refreshCount(); }).catch(async (e) => {
+    if (tries < 2 && transientErr(e) && location.hash === startHash) { await new Promise((r) => setTimeout(r, tries ? 4000 : 1500)); if (location.hash === startHash) return run(tries + 1); return; }
+    console.error(e);
+    if (location.hash !== startHash) return;
+    view.innerHTML = transientErr(e)
+      ? `<div class="card"><h2>This page is taking longer than usual</h2><p class="muted">Vettly is busy for a moment. Your data is safe.</p><p><button class="primary" id="page-retry">Try again</button> <a href="#/home">Back to Home</a></p></div>`
+      : `<div class="card"><h2>Something went wrong</h2><p>${esc(e.message)}</p><p><a href="#/home">Back to Home</a></p></div>`;
+    $("#page-retry")?.addEventListener("click", () => route());
+  });
+  run(0);
 }
 const ISO_COUNTRIES = "AD AE AF AG AI AL AM AO AR AS AT AU AW AZ BA BB BD BE BF BG BH BI BJ BM BN BO BR BS BT BW BY BZ CA CD CF CG CH CI CK CL CM CN CO CR CU CV CW CY CZ DE DJ DK DM DO DZ EC EE EG ER ES ET FI FJ FK FM FO FR GA GB GD GE GH GI GL GM GN GQ GR GT GU GW GY HK HN HR HT HU ID IE IL IN IQ IR IS IT JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MG MH MK ML MM MN MO MP MR MS MT MU MV MW MX MY MZ NA NC NE NG NI NL NO NP NR NZ OM PA PE PF PG PH PK PL PS PT PW PY QA RO RS RU RW SA SB SC SD SE SG SI SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TG TH TJ TL TM TN TO TR TT TV TW TZ UA UG US UY UZ VC VE VG VN VU WS XK YE ZA ZM ZW";
 // ---------- Product discovery (Dec 12, Marcus): search a product, see which foreign manufacturers ship it to the US ----------
@@ -1957,7 +1970,7 @@ function healthCard(rows) {
 
 // Quiet refresh: every 2 hours (and when the tab comes back after a while) re-check sign-in, re-load the
 // current screen's data unless someone is typing, and offer a reload when a newer app version is published.
-const APP_VERSION = "2026.12.12-9";
+const APP_VERSION = "2026.12.12-10";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
