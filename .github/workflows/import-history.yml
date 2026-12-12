@@ -23,10 +23,11 @@ permissions:
   actions: write    # queue the next run when this one runs out of time
   id-token: write   # GitHub sign-in token that Vettly checks; no stored secret
 
-# One load at a time. Several at once overload Vettly's database (Dec 12: nine parallel loads made app pages time
-# out). Each run picks up where the last stopped, so queued runs lose nothing.
+# The scheduled/self-queued load runs one at a time (group "all"). A manual load for named months (only_months) may run
+# alongside it; each load re-checks what's done before every file, so nothing is loaded twice. Keep it to 2-3 loads at
+# once: Dec 12, nine at once made the database time out.
 concurrency:
-  group: fda-import-history
+  group: fda-import-history-${{ inputs.only_months || 'all' }}
   cancel-in-progress: false
 
 jobs:

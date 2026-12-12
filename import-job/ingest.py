@@ -507,6 +507,11 @@ def main():
             log(f"{month}: not posted yet")
             continue
         name = f"Shipment-Details-{month}.zip"
+        if done or failed:
+            # Another load may be running alongside (manual extra loads): re-read what's already done before each file,
+            # so the same month isn't loaded twice.
+            fresh = vettly("config")
+            cfg["coverage"], files = fresh["coverage"], {f["file_name"]: f for f in fresh["files"]}
         prev = files.get(name)
         same = prev and prev["status"] == "done" and prev["etag"] == head["etag"] and prev["size_bytes"] == head["size"]
         need = all_keys - set(cfg["coverage"].get(f"{name}|{head['etag']}", [])) if same else all_keys
