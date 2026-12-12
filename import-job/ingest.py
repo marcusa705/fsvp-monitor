@@ -298,15 +298,16 @@ def parse_line(line):
     return c
 
 
-DIR_KEY = "dir:v1"  # coverage key for the FDA firm directory (fda_firms)
-PROD_KEY = "prod:v1"  # coverage key for the product index (fda_firm_products), for Product discovery
+DIR_KEY = "dir:v2"  # coverage key for the FDA firm directory (fda_firms). v2: each shipment line counted once per file
+PROD_KEY = "prod:v2"  # coverage key for the product index (fda_firm_products), for Product discovery. v2: as DIR_KEY
 REF_KEY = "ref:v1"  # coverage key for refused lines by manufacturer FEI (fda_refused_lines), for the FDA record tag
 
 
-def dir_add(block, agg, prod=None, ref=None):
+def dir_add(block, agg, prod=None, ref=None, seen=None):
     """Tally every food manufacturer FEI in a block of complete lines (industry codes 02-52 and 54 = foods and
     dietary supplements; 53 cosmetics and everything from 55 on are skipped). With ref, also collect every refused
-    line (any product) under its manufacturer FEI: shipment id -> (fei, refusal date, disposition)."""
+    line (any product) under its manufacturer FEI: shipment id -> (fei, refusal date, disposition).
+    FDA's files can repeat a line, so with seen each Shipment ID is tallied once per file (as the stored import lines are)."""
     for line in block.split(b"\n"):
         if len(line) < 40:
             continue
@@ -323,6 +324,11 @@ def dir_add(block, agg, prod=None, ref=None):
         fei = c[7]
         if not fei.isdigit():
             continue
+        if seen is not None:
+            sid = hash(c[0].lstrip(b'"'))  # an int keeps the set small (files have up to ~15M lines)
+            if sid in seen:
+                continue
+            seen.add(sid)
         day = c[2][:10]  # submission date: always filled and sane (arrival dates can be 1900 or 2036)
         if prod is not None:
             k = (fei, c[5])
@@ -382,6 +388,7 @@ def scan_file(month, head, matcher, keys):
     want_dir, want_prod, want_ref = DIR_KEY in keys, PROD_KEY in keys, REF_KEY in keys
     agg = {} if want_dir else None
     prod = {} if want_prod else None
+    seen_ids = set()  # Shipment IDs already tallied in this file
     ref = {} if want_ref else None
 
     def flush():
@@ -411,7 +418,7 @@ def scan_file(month, head, matcher, keys):
                 scanned -= 1
             scanned += block.count(b"\n")
             if want_dir or want_prod or want_ref:
-                dir_add(block, agg, prod, ref)
+                dir_add(block, agg, prod, ref, seen_ids)
             if not matcher.rx:
                 continue
             seen = set()
@@ -442,7 +449,7 @@ def scan_file(month, head, matcher, keys):
         if carry.strip():
             scanned += 1
             if want_dir or want_prod or want_ref:
-                dir_add(carry + b"\n", agg, prod, ref)
+                dir_add(carry + b"\n", agg, prod, ref, seen_ids)
     flush()
     if want_dir:
         counts["firms"] = dir_send(month, agg)
