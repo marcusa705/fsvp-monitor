@@ -300,17 +300,23 @@ def parse_line(line):
 
 DIR_KEY = "dir:v1"  # coverage key for the FDA firm directory (fda_firms)
 PROD_KEY = "prod:v1"  # coverage key for the product index (fda_firm_products), for Product discovery
+REF_KEY = "ref:v1"  # coverage key for refused lines by manufacturer FEI (fda_refused_lines), for the FDA record tag
 
 
-def dir_add(block, agg, prod=None):
+def dir_add(block, agg, prod=None, ref=None):
     """Tally every food manufacturer FEI in a block of complete lines (industry codes 02-52 and 54 = foods and
-    dietary supplements; 53 cosmetics and everything from 55 on are skipped)."""
+    dietary supplements; 53 cosmetics and everything from 55 on are skipped). With ref, also collect every refused
+    line (any product) under its manufacturer FEI: shipment id -> (fei, refusal date, disposition)."""
     for line in block.split(b"\n"):
         if len(line) < 40:
             continue
         c = line.split(b'","', 13)
         if len(c) < 14:
             continue
+        if ref is not None and b'","Refuse' in line:
+            tail = c[13].rstrip(b"\r").rstrip(b'"').rsplit(b'","', 2)
+            if len(tail) == 3 and tail[1].startswith(b"Refuse") and c[7].isdigit():
+                ref[c[0].lstrip(b'"')] = (c[7], tail[2][:10], tail[1])
         pc = c[5][:2]
         if not (pc.isdigit() and b"02" <= pc <= b"54") or pc == b"53":
             continue
@@ -359,6 +365,13 @@ def prod_send(month, prod):
     return len(rows)
 
 
+def ref_send(month, ref):
+    dec = lambda b: b.decode("cp1252", errors="replace").strip()
+    rows = [{"id": dec(k), "fei": int(v[0]), "on": to_date(v[1].decode().replace("/", "-")) or "", "disp": dec(v[2])} for k, v in ref.items()]
+    vettly("refused", month=month, rows=rows)  # one call: the month is replaced as a whole
+    return len(rows)
+
+
 def scan_file(month, head, matcher, keys):
     file_name = f"Shipment-Details-{month}.zip"
     url = BASE + file_name
@@ -366,9 +379,10 @@ def scan_file(month, head, matcher, keys):
     vettly("file_start", file=file_name, etag=head["etag"], size=head["size"], last_modified=head["last_modified"],
            runner=os.environ.get("GITHUB_RUN_ID"))
     scanned, kept, batch, counts = 0, 0, [], {}
-    want_dir, want_prod = DIR_KEY in keys, PROD_KEY in keys
+    want_dir, want_prod, want_ref = DIR_KEY in keys, PROD_KEY in keys, REF_KEY in keys
     agg = {} if want_dir else None
     prod = {} if want_prod else None
+    ref = {} if want_ref else None
 
     def flush():
         nonlocal batch
@@ -396,8 +410,8 @@ def scan_file(month, head, matcher, keys):
                 header_checked = True
                 scanned -= 1
             scanned += block.count(b"\n")
-            if want_dir or want_prod:
-                dir_add(block, agg, prod)
+            if want_dir or want_prod or want_ref:
+                dir_add(block, agg, prod, ref)
             if not matcher.rx:
                 continue
             seen = set()
@@ -427,13 +441,15 @@ def scan_file(month, head, matcher, keys):
                     flush()
         if carry.strip():
             scanned += 1
-            if want_dir or want_prod:
-                dir_add(carry + b"\n", agg, prod)
+            if want_dir or want_prod or want_ref:
+                dir_add(carry + b"\n", agg, prod, ref)
     flush()
     if want_dir:
         counts["firms"] = dir_send(month, agg)
     if want_prod:
         counts["products"] = prod_send(month, prod)
+    if want_ref:
+        counts["refused"] = ref_send(month, ref)
     secs = round(time.time() - t0, 1)
     vettly("file_done", file=file_name, etag=head["etag"], rows_scanned=scanned, rows_kept=kept, seconds=secs, keys=sorted(keys))
     log(f"{file_name}: scanned {scanned:,} rows, kept {kept} {counts} in {secs}s")
@@ -461,7 +477,7 @@ def months():
 
 def main():
     cfg = vettly("config")
-    all_keys = {f"fei:{f['fei_number']}" for f in cfg["feis"]} | {f"name2:{s['supplier_id']}" for s in cfg["names"]} | {DIR_KEY, PROD_KEY}
+    all_keys = {f"fei:{f['fei_number']}" for f in cfg["feis"]} | {f"name2:{s['supplier_id']}" for s in cfg["names"]} | {DIR_KEY, PROD_KEY, REF_KEY}
     log(f"{len({f['fei_number'] for f in cfg['feis']})} FEIs, {len(cfg['names'])} suppliers to match")
     files = {f["file_name"]: f for f in cfg["files"]}
     done, failed = 0, []

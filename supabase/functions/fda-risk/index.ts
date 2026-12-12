@@ -4,6 +4,9 @@
 // Inspections are counted once each (FDA lists one inspection on several rows); refusals are refused entry lines;
 // actions are compliance actions (warning letters etc.). All three sources must answer in full or the call fails,
 // so the app never shows "no findings" from a partial answer. Signed-in staff only. Writes nothing.
+// v3: refusals also come from FDA's shipment files (fda_refused_lines, by the manufacturer FEI on each line), merged with
+//     FDA's refusal list by shipment ID, so a refusal FDA filed under another firm's FEI is still counted, once.
+//     Each FDA request is retried (3 tries) when FDA is slow or busy.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
@@ -20,15 +23,18 @@ const day = (v: string | null) => { if (!v) return null; const d = new Date(v); 
 async function ddAll(endpoint: string, feis: number[]) {
   const all: Row[] = [];
   for (let start = 1; ; start += 5000) {
-    const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 30000);
-    let res: Response;
-    try {
-      res = await fetch(`${DD_BASE}/${endpoint}`, { method: "POST", signal: ctl.signal,
-        headers: { "Content-Type": "application/json", "Authorization-User": DD_USER!, "Authorization-Key": DD_KEY! },
-        body: JSON.stringify({ start, rows: 5000, sort: "", sortorder: "DESC", filters: { FEINumber: feis }, columns: [] }) });
-    } finally { clearTimeout(t); }
-    if (!res.ok) throw new Error(`${endpoint} HTTP ${res.status}`);
-    const j = await res.json();
+    let j: { result?: unknown } | null = null, last = "";
+    for (let attempt = 0; attempt < 3 && !j; attempt++) {
+      if (attempt) await new Promise((r) => setTimeout(r, 1500 * attempt));
+      const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 25000);
+      try {
+        const res = await fetch(`${DD_BASE}/${endpoint}`, { method: "POST", signal: ctl.signal,
+          headers: { "Content-Type": "application/json", "Authorization-User": DD_USER!, "Authorization-Key": DD_KEY! },
+          body: JSON.stringify({ start, rows: 5000, sort: "", sortorder: "DESC", filters: { FEINumber: feis }, columns: [] }) });
+        if (res.ok) j = await res.json(); else last = `HTTP ${res.status}`;
+      } catch (e) { last = String(e); } finally { clearTimeout(t); }
+    }
+    if (!j) throw new Error(`${endpoint} ${last}`);
     if (!Array.isArray(j.result)) throw new Error(`${endpoint} bad answer`);
     const rows = j.result as Row[];
     all.push(...rows);
@@ -56,11 +62,30 @@ async function riskByFei(feis: number[]) {
     if (d && (!f.last_inspection || d > f.last_inspection)) { f.last_inspection = d; f.last_classification = code; }
     else if (d && d === f.last_inspection && rank(code) > rank(f.last_classification)) f.last_classification = code;
   }
-  for (const r of refs) {
-    const f = out[String(r.FEINumber)]; if (!f) continue;
-    const d = day(pick(r, "RefusalDate"));
-    f.refusals++;
-    if (d && (!f.last_refusal || d > f.last_refusal)) f.last_refusal = d;
+  // Refused lines: FDA's refusal list (by the FEI it was filed under) + shipment files (by the manufacturer FEI on the
+  // line), one count per shipment line.
+  const fromFiles = [] as { shipment_id: string; fei: number; refused_on: string | null }[];
+  for (let i = 0; ; i += 1000) {
+    const { data, error } = await db.from("fda_refused_lines").select("shipment_id,fei,refused_on").in("fei", feis).order("shipment_id").range(i, i + 999);
+    if (error) throw new Error(`refused lines: ${error.message}`);
+    fromFiles.push(...(data ?? []));
+    if ((data ?? []).length < 1000) break;
+  }
+  const lines = new Map<string, Map<string, string | null>>();
+  const addLine = (fei: unknown, id: string | null, d: string | null) => {
+    if (!out[String(fei)]) return;
+    const m = lines.get(String(fei)) ?? new Map<string, string | null>();
+    const key = id ?? `no-id-${m.size}`;
+    const prev = m.get(key);
+    m.set(key, prev && (!d || prev > d) ? prev : d);
+    lines.set(String(fei), m);
+  };
+  for (const r of refs) addLine(r.FEINumber, pick(r, "ShipmentID"), day(pick(r, "RefusalDate")));
+  for (const r of fromFiles) addLine(r.fei, r.shipment_id, r.refused_on);
+  for (const [fei, m] of lines) {
+    const f = out[fei];
+    f.refusals = m.size;
+    for (const d of m.values()) if (d && (!f.last_refusal || d > f.last_refusal)) f.last_refusal = d;
   }
   for (const r of acts) {
     const f = out[String(r.FEINumber)]; if (!f) continue;

@@ -420,7 +420,7 @@ async function discoveryPage() {
           <td class="nowrap">${sup ? `<a href="#/suppliers/${esc(sup.id)}/overview">In Vettly →</a>` : canEdit() ? `<button type="button" class="link" data-disc-add="${i}">Add as supplier</button>` : ""}</td></tr>`;
       }).join("")}</tbody></table></div>
       <p class="help small">Shipment lines are FDA import entry lines for the matching products (one shipment is often several lines), from every US importer, not only VICS. FEI links open the firm's FDA profile.</p>
-      <p class="help small">FDA record: inspections, import refusals and warning letters or other FDA actions filed under this FEI, from FDA's Data Dashboard. Import alerts aren't included (FDA doesn't publish them as data), and FDA sometimes files a refusal under another FEI, so check the FDA profile before approving.</p></div>`;
+      <p class="help small">FDA record: inspections, warning letters and other FDA actions for this FEI, and every import refusal of this manufacturer's products (FDA's refusal list plus its shipment records, which name the manufacturer even when FDA filed the refusal under another firm). Import alerts aren't included: FDA doesn't publish them as data.</p></div>`;
   paintDiscoveryRisk(rows.map((r) => r.fei_number));
   box.querySelectorAll("[data-disc-add]").forEach((b) => b.addEventListener("click", () => {
     const r = rows[Number(b.dataset.discAdd)];
@@ -434,10 +434,22 @@ async function discoveryPage() {
 async function paintDiscoveryRisk(feis) {
   const cells = () => $$("[data-disc-risk]");
   let firms = null;
-  try { const { data, error } = await sb.functions.invoke("fda-risk", { body: { feis: feis.slice(0, 100) } }); if (!error && data?.firms) firms = data.firms; } catch { /* shown below */ }
+  for (let attempt = 0; attempt < 2 && !firms; attempt++) {
+    if (attempt) await new Promise((r) => setTimeout(r, 4000));
+    if (!cells().length) return; // left the page
+    try { const { data, error } = await sb.functions.invoke("fda-risk", { body: { feis: feis.slice(0, 100) } }); if (!error && data?.firms) firms = data.firms; } catch { /* retried, then shown below */ }
+  }
+  if (!firms) {
+    for (const td of cells()) td.innerHTML = `<span class="muted small">FDA is slow to answer.</span> <button type="button" class="link small" data-disc-retry>Try again</button>`;
+    $$("[data-disc-retry]").forEach((b) => b.addEventListener("click", () => {
+      for (const td of cells()) td.innerHTML = `<span class="muted small">Checking FDA…</span>`;
+      paintDiscoveryRisk(feis);
+    }));
+    return;
+  }
   for (const td of cells()) {
-    const f = firms?.[td.dataset.discRisk];
-    if (!f) { td.innerHTML = `<span class="muted small">FDA check unavailable, try again later</span>`; continue; }
+    const f = firms[td.dataset.discRisk];
+    if (!f) continue;
     const tags = [];
     if (f.actions) tags.push(`<span class="rp-pill rp-bad">${f.actions === 1 ? esc(/warning/i.test(f.last_action_type ?? "") ? "Warning letter" : f.last_action_type || "FDA action") : `${f.actions} FDA actions`}${f.last_action ? ` · ${esc(fmtDate(f.last_action))}` : ""}</span>`);
     if (f.refusals) tags.push(`<span class="rp-pill rp-bad">${f.refusals} import refusal${f.refusals === 1 ? "" : "s"}${f.last_refusal ? ` · last ${esc(fmtDate(f.last_refusal))}` : ""}</span>`);
@@ -1942,7 +1954,7 @@ function healthCard(rows) {
 
 // Quiet refresh: every 2 hours (and when the tab comes back after a while) re-check sign-in, re-load the
 // current screen's data unless someone is typing, and offer a reload when a newer app version is published.
-const APP_VERSION = "2026.12.12-7";
+const APP_VERSION = "2026.12.12-8";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
