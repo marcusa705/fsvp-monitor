@@ -433,16 +433,64 @@ async function discoveryPage() {
           <td data-l="Products">${prods.slice(0, 2).map((p) => `<div>${esc(p.desc)} <span class="muted small">(${esc(p.code)})</span></div>`).join("")}${prods.length > 2 ? `<div class="muted small">+${prods.length - 2} more</div>` : ""}</td>
           <td data-l="Shipment lines" class="nowrap">${r.lines_total}</td>
           <td data-l="Last shipped" class="nowrap">${fmtDate(r.last_seen)}</td>
-          <td class="nowrap">${sup ? `<a href="#/suppliers/${esc(sup.id)}/overview">In Vettly →</a>` : canEdit() ? `<button type="button" class="link" data-disc-add="${i}">Add as supplier</button>` : ""}</td></tr>`;
+          <td class="nowrap">${sup ? `<a href="#/suppliers/${esc(sup.id)}/overview">In Vettly →</a>` : canEdit() ? `<button type="button" class="link" data-disc-add="${i}">Add to Vettly</button>` : ""}</td></tr>`;
       }).join("")}</tbody></table></div>
       <p class="help small">Shipment lines are FDA import entry lines for the matching products (one shipment is often several lines), from every US importer, not only VICS. FEI links open the firm's FDA profile.</p>
       <p class="help small">FDA record: inspections, warning letters and other FDA actions for this FEI, and every import refusal of this manufacturer's products (FDA's refusal list plus its shipment records, which name the manufacturer even when FDA filed the refusal under another firm). Import alerts aren't included: FDA doesn't publish them as data.</p></div>`;
   paintDiscoveryRisk(rows.map((r) => r.fei_number));
-  box.querySelectorAll("[data-disc-add]").forEach((b) => b.addEventListener("click", () => {
+  box.querySelectorAll("[data-disc-add]").forEach((b) => b.addEventListener("click", async () => {
     const r = rows[Number(b.dataset.discAdd)];
+    // New supplier, or another facility (plant) of a supplier already in Vettly (Marcus, Dec 12).
+    const how = await askChoice(`Add ${r.name} to Vettly as:`, [["new", "A new supplier"], ["existing", "A facility of an existing supplier"], ["cancel", "Cancel"]]);
+    if (how === "cancel") return;
+    const firm = { name: r.name, fei: String(r.fei_number), city: r.city, country: r.country, address: [r.line1, r.city].filter(Boolean).join(", "),
+      full_address: [r.line1, r.line2, r.city, cName(r.country)].filter(Boolean).join("\n"), inspections: 0, recalls: 0, refusals: 0 };
+    if (how === "existing") return pickSupplierForFacility(firm, cName);
     openAddSupplier({ fdaFirm: { name: r.name, fei: String(r.fei_number), city: r.city, country: r.country, address: [r.line1, r.city].filter(Boolean).join(", "),
       full_address: [r.line1, r.line2, r.city, cName(r.country)].filter(Boolean).join("\n"), inspections: 0, recalls: 0, refusals: 0 } });
   }));
+}
+
+// "A facility of an existing supplier": pick the supplier (likely matches first: same company name apart from
+// Ltd / S.A. / E.I.R.L. and the like), then its page opens with "Add a facility" filled in from FDA.
+let PENDING_FAC = null;
+function pickSupplierForFacility(firm, cName) {
+  const sups = (MENU_SUPS ?? []).filter((x) => !x.archived_at && !x.hidden_at && (!CO || x.company_id === CO));
+  const fs = facSig(firm.name);
+  const score = (x) => {
+    const xs = facSig(x.name);
+    if (!fs.length || !xs.length || xs[0] !== fs[0]) return 0;
+    const [a, b] = xs.length <= fs.length ? [xs, fs] : [fs, xs];
+    return (a.every((w) => b.includes(w)) ? 2 : 1) + (x.country && firm.country && x.country === firm.country ? 1 : 0);
+  };
+  const likely = sups.map((x) => [x, score(x)]).filter(([, v]) => v > 0).sort((p, q2) => q2[1] - p[1]).map(([x]) => x);
+  const d = document.createElement("div");
+  d.className = "modal";
+  d.innerHTML = `<div class="card modal-card fac-pick" role="dialog" aria-modal="true" aria-label="Choose the supplier">
+    <h2>Which supplier is this a facility of?</h2>
+    <p class="muted small">${esc(firm.name)} · FEI ${esc(firm.fei)}${firm.country ? ` · ${esc(cName(firm.country))}` : ""}</p>
+    ${likely.length ? `<div class="fac-pick-h">Likely the same company</div><div class="fac-pick-list" data-list="likely"></div>` : ""}
+    <label class="fac-pick-search">Find a supplier<input type="search" placeholder="Type a supplier name" autocomplete="off"></label>
+    <div class="fac-pick-list" data-list="all"></div>
+    <div class="actions"><button type="button" data-x>Cancel</button></div></div>`;
+  document.body.appendChild(d);
+  const row = (x) => `<button type="button" data-sid="${esc(x.id)}"><strong>${esc(x.name)}</strong><span class="muted small">${esc([x.country ? cName(x.country) : null, x.fei_number ? `FEI ${x.fei_number}` : null].filter(Boolean).join(" · "))}</span></button>`;
+  if (likely.length) $("[data-list=likely]", d).innerHTML = likely.slice(0, 5).map(row).join("");
+  const input = $("input", d), all = $("[data-list=all]", d);
+  const draw = () => {
+    const t = input.value.trim().toLowerCase();
+    all.innerHTML = t ? (sups.filter((x) => x.name.toLowerCase().includes(t)).slice(0, 12).map(row).join("") || `<p class="muted small">No supplier with that name.</p>`) : "";
+  };
+  input.addEventListener("input", draw);
+  d.addEventListener("click", (e) => {
+    if (e.target.closest("[data-x]") || e.target === d) return d.remove();
+    const b = e.target.closest("[data-sid]"); if (!b) return;
+    d.remove();
+    PENDING_FAC = { sid: b.dataset.sid, firm };
+    location.hash = `#/suppliers/${b.dataset.sid}/overview`;
+  });
+  d.addEventListener("keydown", (e) => { if (e.key === "Escape") d.remove(); });
+  (likely.length ? $("[data-sid]", d) : input).focus();
 }
 
 // FDA record tag per result (fda-risk: FDA Data Dashboard by FEI). Shows nothing it can't back up: if FDA doesn't answer
@@ -639,6 +687,7 @@ async function supplierWorkspace(id, tab) {
     <div id="tab-body"></div>`;
   setTimeout(paintFacilityFda); // live FDA summary on each facility card (0k_facilities.js)
   syncFacilitiesFromFda(id); // add any plants FDA lists for this supplier (once per session)
+  if (PENDING_FAC?.sid === id) { const x = PENDING_FAC; PENDING_FAC = null; setTimeout(() => openFacilityForm(D, s, null, x.firm)); } // from Product discovery
   $("#run-one").addEventListener("click", () => runCheck(id));
   const body = $("#tab-body");
   const done = (msg) => { toast(msg); route(); };
@@ -2047,7 +2096,7 @@ function healthCard(rows) {
 
 // Quiet refresh: every 2 hours (and when the tab comes back after a while) re-check sign-in, re-load the
 // current screen's data unless someone is typing, and offer a reload when a newer app version is published.
-const APP_VERSION = "2026.12.12-16";
+const APP_VERSION = "2026.12.12-17";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
@@ -5224,7 +5273,7 @@ document.addEventListener("click", (e) => {
 
 // ----- Add / edit form -----
 /** Opens the inline "+ Add Facility" form (or the edit form for facility `f`) under the pill bar. */
-function openFacilityForm(D, s, f = null) {
+function openFacilityForm(D, s, f = null, prefill = null) {
   const slot = $("#fac-form-slot"); if (!slot) return;
   const locked = !!f?.fda_locked;
   const ro = (k) => (locked && ["name", "city", "country", "address", "fei_number"].includes(k) ? `readonly class="fda-locked" aria-readonly="true"` : "");
@@ -5287,7 +5336,8 @@ function openFacilityForm(D, s, f = null) {
     el.fei_number.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); lookBtn.click(); } });
   }
   function showErr(m) { err.textContent = m; err.hidden = !m; }
-  setTimeout(() => (locked ? el.short_name : el.name).focus(), 30);
+  if (prefill && !f) { lockFrom(prefill); slot.scrollIntoView({ behavior: "smooth", block: "center" }); }
+  setTimeout(() => (locked || prefill ? el.short_name : el.name).focus(), 30);
 
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
