@@ -1355,7 +1355,8 @@ button.tcard:hover { border-color: #9CA3AF; box-shadow: 0 1px 4px rgba(0,0,0,.08
   .fac-pills { flex-wrap: wrap; overflow: visible; }
   .fac-dd, .fac-dd select { width: 100%; max-width: none; }
   .fac-add { width: 100%; }
-  .sup-print { display: none !important; }
+  .focus-bar { flex-wrap: wrap; }
+  .focus-bar .sup-print { flex-basis: 100%; margin: 6px 0 0 0; width: auto; align-self: flex-start; padding: 4px 12px; font-size: 13px; }
   .fac-table.stack td, .ih-table.stack td { padding-inline-end: 14px; }
   .fac-table.stack tr { padding-inline: 14px; }
   .disc-form label, .disc-form button { flex: 1 1 100%; }
