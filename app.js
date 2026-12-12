@@ -394,7 +394,7 @@ async function discoveryPage() {
   const countries = ISO_COUNTRIES.split(" ").map((c) => [c, cName(c)]).sort((a, b) => a[1].localeCompare(b[1]));
   view.innerHTML = `<h1>Product discovery</h1>
     <p class="muted">Find foreign manufacturers that ship a product to the US, from FDA's import records since October 2021.</p>
-    ${myRole === "admin" ? `<p class="muted small" id="disc-fresh"></p>` : ""}
+    ${myRole === "admin" ? `<p class="disc-fresh" id="disc-fresh"></p>` : ""}
     <form class="card disc-form" id="disc-form">
       <label class="disc-q">Product<input name="q" value="${esc(term)}" placeholder="e.g. corn grits, coconut milk, olive oil, or an FDA product code" autocomplete="off" required></label>
       <label>Country<select name="country"><option value="">Any country</option>${countries.map(([c, n]) => `<option value="${c}" ${c === cc ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></label>
@@ -492,7 +492,7 @@ async function paintDiscoveryFreshness() {
   const loaded = months.filter((m) => doneM.has(m));
   const last = done.map((f) => f.finished_at).filter(Boolean).sort().pop();
   const latest = loaded.length ? new Date(loaded[loaded.length - 1] + "-15").toLocaleDateString([], { month: "short", year: "numeric" }) : null;
-  el.innerHTML = `Data last refreshed ${last ? esc(fmtDateTime(last)) : "never"} · ${loaded.length} of ${months.length} months loaded${latest ? `, latest ${esc(latest)}` : ""}${loaded.length < months.length ? " (the rest load automatically)" : ""} · <a href="#/admin/system">System health</a>`;
+  el.innerHTML = `<strong>FDA data last refreshed:</strong> ${last ? esc(fmtDateTime(last)) : "never"} · ${loaded.length} of ${months.length} months loaded${latest ? `, latest ${esc(latest)}` : ""}${loaded.length < months.length ? " (the rest load automatically)" : ""} · <a href="#/admin/system">System health</a>`;
 }
 async function loadDiscRefusals(d) {
   const box = d.querySelector(".disc-ref-list");
@@ -2005,7 +2005,7 @@ function healthCard(rows) {
 
 // Quiet refresh: every 2 hours (and when the tab comes back after a while) re-check sign-in, re-load the
 // current screen's data unless someone is typing, and offer a reload when a newer app version is published.
-const APP_VERSION = "2026.12.12-13";
+const APP_VERSION = "2026.12.12-14";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
