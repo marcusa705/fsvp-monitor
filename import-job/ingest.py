@@ -154,7 +154,7 @@ def vettly(op, **body):
     if DRY_RUN and op != "config":
         return {}
     data = json.dumps({"op": op, **body}, default=str).encode()
-    for attempt in range(5):
+    for attempt in range(8):  # ~6 min of patience if Vettly's database is briefly busy
         req = urllib.request.Request(INGEST_URL, data=data, method="POST", headers={
             "Content-Type": "application/json", "Authorization": "Bearer " + oidc_token(), "User-Agent": UA})
         try:
@@ -167,7 +167,8 @@ def vettly(op, **body):
             err = RuntimeError(f"Vettly {op}: HTTP {e.code} {msg}")
         except Exception as e:
             err = e
-        time.sleep(5 * (attempt + 1))
+        if attempt < 7:
+            time.sleep(min(90, 10 * 2 ** attempt / 2))
     raise err
 
 
@@ -482,6 +483,14 @@ def months():
         y, m = (y + 1, 1) if m == 12 else (y, m + 1)
 
 
+def more_to_do():
+    """Tell the workflow to queue the next run straight away (the time budget ran out with files left)."""
+    out = os.environ.get("GITHUB_OUTPUT")
+    if out:
+        with open(out, "a") as f:
+            f.write("more=1\n")
+
+
 def main():
     cfg = vettly("config")
     all_keys = {f"fei:{f['fei_number']}" for f in cfg["feis"]} | {f"name2:{s['supplier_id']}" for s in cfg["names"]} | {DIR_KEY, PROD_KEY, REF_KEY}
@@ -491,6 +500,7 @@ def main():
     for month in (ONLY_MONTHS or list(months())):
         if time.time() - T0 > TIME_BUDGET or (MAX_FILES and done >= MAX_FILES):
             log("stopping here (time or file limit); the next run continues")
+            more_to_do()
             break
         head = head_file(month)
         if not head:
@@ -512,8 +522,10 @@ def main():
             continue
         done += 1
     log(f"finished: {done} file(s) processed" + (f", {len(failed)} failed: {', '.join(failed)}" if failed else ""))
-    if failed:
-        sys.exit(1)  # the run shows as failed (so someone looks), after every other file was processed
+    # A failed file is retried by the next daily run (and shows on Admin > System). The run itself is only marked
+    # failed when nothing could be processed at all, which means something bigger is wrong.
+    if failed and not done:
+        sys.exit(1)
 
 
 if __name__ == "__main__":

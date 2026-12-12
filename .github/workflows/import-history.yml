@@ -20,6 +20,7 @@ on:
 
 permissions:
   contents: read
+  actions: write    # queue the next run when this one runs out of time
   id-token: write   # GitHub sign-in token that Vettly checks; no stored secret
 
 # One load at a time. Several at once overload Vettly's database (Dec 12: nine parallel loads made app pages time
@@ -37,6 +38,7 @@ jobs:
         with:
           sparse-checkout: import-job
       - name: Load FDA import entries
+        id: load
         env:
           ONLY_MONTHS: ${{ inputs.only_months }}
           MAX_FILES: ${{ inputs.max_files }}
@@ -44,3 +46,8 @@ jobs:
         run: |
           pip install --quiet inflate64==1.0.4   # Deflate64 zips (some FDA files use it)
           python3 import-job/ingest.py
+      - name: Queue the next run (files left when the time budget ran out)
+        if: steps.load.outputs.more == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run import-history.yml --repo "$GITHUB_REPOSITORY" --ref main
