@@ -1388,3 +1388,11 @@ button.tcard:hover { border-color: #9CA3AF; box-shadow: 0 1px 4px rgba(0,0,0,.08
 .disc-card button.sort { padding: 10px 12px; }
 .disc-sort-m { display: none; }
 @media (max-width: 600px) { .disc-sort-m { display: flex; flex-direction: column; gap: 4px; margin: 0 0 10px; font-size: 13px; } .disc-sort-m select { width: 100%; } }
+.disc-prods { margin-top: 4px; }
+.disc-prods summary { cursor: pointer; color: var(--accent, #2563eb); font-size: 13px; list-style: none; }
+.disc-prods summary::-webkit-details-marker { display: none; }
+.disc-prods-list { margin-top: 6px; max-height: 320px; overflow: auto; min-width: 240px; }
+.disc-prods-items { margin: 0; padding-left: 18px; }
+.disc-prods-items li { padding: 6px 0; border-bottom: 1px solid var(--line, #eee); white-space: normal; }
+.disc-prods-items li:last-child { border-bottom: 0; }
+.disc-prods-items li.is-match > div:first-child { font-weight: 600; }

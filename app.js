@@ -432,7 +432,8 @@ async function discoveryPage() {
           <td><strong>${esc(r.name)}</strong><div class="muted small">${esc([r.city, cName(r.country)].filter(Boolean).join(", "))}</div></td>
           <td data-l="FEI" class="nowrap"><a href="https://datadashboard.fda.gov/oii/firmprofile.htm?FEIs=${esc(r.fei_number)}" target="_blank" rel="noopener">${esc(r.fei_number)} ↗</a></td>
           <td data-l="FDA record" data-disc-risk="${esc(r.fei_number)}"><span class="muted small">Checking FDA…</span></td>
-          <td data-l="Products">${prods.slice(0, 2).map((p) => `<div>${esc(p.desc)} <span class="muted small">(${esc(p.code)})</span></div>`).join("")}${prods.length > 2 ? `<div class="muted small">+${prods.length - 2} more</div>` : ""}</td>
+          <td data-l="Products">${prods.slice(0, 2).map((p) => `<div>${esc(p.desc)} <span class="muted small">(${esc(p.code)})</span></div>`).join("")}${prods.length > 2 ? `<div class="muted small">+${prods.length - 2} more matching</div>` : ""}
+            <details class="disc-prods" data-fei="${esc(r.fei_number)}" data-match="${esc(JSON.stringify([...new Set(prods.map((p) => String(p.desc ?? "").trim().toUpperCase()))]))}"><summary>All products they ship ▾</summary><div class="disc-prods-list"><span class="muted small">Loading…</span></div></details></td>
           <td data-l="Shipment lines" class="nowrap">${r.lines_total}</td>
           <td data-l="Last shipped" class="nowrap">${fmtDate(r.last_seen)}</td>
           <td class="nowrap">${sup ? `<a href="#/suppliers/${esc(sup.id)}/overview">In Vettly →</a>` : canEdit() ? `<button type="button" class="link" data-disc-add="${i}">Add to Vettly</button>` : ""}</td></tr>`;
@@ -440,6 +441,8 @@ async function discoveryPage() {
       <p class="help small">Shipment lines are FDA import entry lines for the matching products (one shipment is often several lines), from every US importer, not only VICS. FEI links open the firm's FDA profile.</p>
       <p class="help small">FDA record: inspections, warning letters and other FDA actions for this FEI, and every import refusal of this manufacturer's products (FDA's refusal list plus its shipment records, which name the manufacturer even when FDA filed the refusal under another firm). Import alerts aren't included: FDA doesn't publish them as data.</p></div>`;
   paintDiscoveryRisk(rows.map((r) => r.fei_number));
+  // "All products they ship": every product this manufacturer ships to the US, loaded when opened (Marcus, Dec 12).
+  $$("details.disc-prods", box).forEach((d) => d.addEventListener("toggle", () => { if (d.open && !d.dataset.loaded) loadFirmProducts(d); }));
   // Phones (no column titles): the same sorting from a "Sort by" list.
   $("#disc-sort-m", box)?.addEventListener("change", (e) => {
     const [k, d] = e.target.value.split(":");
@@ -608,6 +611,21 @@ function discoverySuggest(input, form) {
     else if (e.key === "Escape") close();
   });
   input.addEventListener("blur", () => setTimeout(close, 150));
+}
+async function loadFirmProducts(d) {
+  const box = d.querySelector(".disc-prods-list");
+  box.innerHTML = `<span class="muted small">Loading…</span>`;
+  const { data, error } = await sb.rpc("firm_products", { p_fei: Number(d.dataset.fei) });
+  if (error || !data) { box.innerHTML = `<span class="muted small">Couldn't load the list.</span> <button type="button" class="link small">Try again</button>`; box.querySelector("button").addEventListener("click", () => loadFirmProducts(d)); return; }
+  d.dataset.loaded = "1";
+  let match = []; try { match = JSON.parse(d.dataset.match || "[]"); } catch {}
+  const nice = (n) => n.charAt(0) + n.slice(1).toLowerCase();
+  d.querySelector("summary").textContent = `All ${data.length} product${data.length === 1 ? "" : "s"} they ship ▴`;
+  box.innerHTML = `<ol class="disc-prods-items">${data.map((p) => {
+    const m = match.includes(String(p.description ?? "").trim().toUpperCase());
+    return `<li class="${m ? "is-match" : ""}"><div>${esc(nice(String(p.description ?? "")))}${m ? ` <span class="rp-pill rp-ok">matches your search</span>` : ""}</div>
+      <div class="muted small">${p.lines_total} shipment line${p.lines_total === 1 ? "" : "s"} · last ${esc(fmtDate(p.last_seen))} · ${esc((p.codes ?? []).join(", "))}</div></li>`;
+  }).join("")}</ol><p class="muted small">FDA import records since October 2021, from every US importer.</p>`;
 }
 async function loadDiscRefusals(d) {
   const box = d.querySelector(".disc-ref-list");
@@ -2121,7 +2139,7 @@ function healthCard(rows) {
 
 // Quiet refresh: every 2 hours (and when the tab comes back after a while) re-check sign-in, re-load the
 // current screen's data unless someone is typing, and offer a reload when a newer app version is published.
-const APP_VERSION = "2026.12.12-18";
+const APP_VERSION = "2026.12.12-19";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
