@@ -2139,7 +2139,7 @@ function healthCard(rows) {
 
 // Quiet refresh: every 2 hours (and when the tab comes back after a while) re-check sign-in, re-load the
 // current screen's data unless someone is typing, and offer a reload when a newer app version is published.
-const APP_VERSION = "2026.12.12-19";
+const APP_VERSION = "2026.12.12-20";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
@@ -4448,7 +4448,7 @@ async function adminEmail() {
         <div class="chips">Also send to every active: ${roleBoxes("event_roles", c.event_roles)}</div></fieldset>
       <fieldset class="wide"><legend>Periodic summary</legend>
         <label class="check"><input type="checkbox" name="digest_enabled" ${c.digest_enabled ? "checked" : ""}> Send summaries</label>
-        <label>How often<select name="digest_frequency">${opts([["weekly", "Weekly (Monday 7:27 AM ET)"], ["daily", "Daily (7:27 AM ET)"]], c.digest_frequency)}</select></label>
+        <label>How often<select name="digest_frequency">${opts([["monthly", "Monthly (1st of the month, 7:27 AM ET)"], ["weekly", "Weekly (Monday 7:27 AM ET)"], ["daily", "Daily (7:27 AM ET)"]], c.digest_frequency ?? "monthly")}</select></label>
         <label>Extra recipients (comma separated)<input name="digest_recipients" value="${esc((c.digest_recipients ?? []).join(", "))}"></label>
         <div class="chips">Also send to every active: ${roleBoxes("digest_roles", c.digest_roles)}</div></fieldset>
       <div class="wide actions"><button class="primary" type="submit">Save settings</button><button type="button" id="em-prev-d">Preview summary</button><button type="button" id="em-prev-e">Preview event alert</button><button type="button" id="em-test">Send test email to me</button></div>
