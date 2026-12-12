@@ -71,7 +71,10 @@ Deno.serve(async (req) => {
   const b = await req.json().catch(() => ({}));
   try {
     switch (b.op) {
-      case "config": return json(await config());
+      case "config":
+        // Heartbeat: the job checked FDA just now (shown to admins as "last checked FDA").
+        await db.from("import_job_heartbeat").upsert({ id: 1, last_check: new Date().toISOString(), runner: b.runner ?? null });
+        return json(await config());
       case "file_start":
         must(await db.from("ingested_files").upsert({ file_name: b.file, etag: b.etag, size_bytes: b.size, last_modified: b.last_modified, started_at: new Date().toISOString(), finished_at: null, status: "running", error: null, runner: b.runner ?? null }));
         return json({ ok: true });

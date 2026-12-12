@@ -1,12 +1,12 @@
 name: FDA import history
 
 # Loads FDA import entry lines for VICS suppliers into Vettly (see import-job/ingest.py).
-# Daily: picks up a new monthly file within a day of FDA posting it (usually 1-5 days
+# Every 6 hours: picks up a new or re-posted monthly file within hours of FDA posting it (usually 1-5 days
 # after month end) and rescans old files only for FEIs added since. Each run stops
 # starting new files after about 5 hours; the next run carries on where it left off.
 on:
   schedule:
-    - cron: "41 9 * * *"   # 4:41 AM Eastern (EST)
+    - cron: "41 3,9,15,21 * * *"   # every 6 hours (10:41 PM, 4:41 AM, 10:41 AM, 4:41 PM Eastern): new FDA files load within hours of posting
   workflow_dispatch:
     inputs:
       only_months:

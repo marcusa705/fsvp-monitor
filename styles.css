@@ -1375,3 +1375,7 @@ button.tcard:hover { border-color: #9CA3AF; box-shadow: 0 1px 4px rgba(0,0,0,.08
 .disc-ref-items li { padding: 6px 0; border-bottom: 1px solid var(--line, #eee); white-space: normal; }
 .disc-ref-items li:last-child { border-bottom: 0; }
 #disc-fresh { margin: 0 0 var(--space-4); }
+.disc-sugg { position: absolute; left: 0; right: 0; top: 100%; z-index: 30; margin-top: 4px; background: var(--card, #fff); border: 1px solid var(--line, #e2e8f0); border-radius: 10px; box-shadow: 0 8px 24px rgba(15, 23, 42, .12); max-height: 360px; overflow: auto; padding: 4px; }
+.disc-sugg button { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 8px 10px; border-radius: 6px; font: inherit; font-size: 14px; cursor: pointer; color: inherit; }
+.disc-sugg button:hover, .disc-sugg button.on { background: var(--hover, #f1f5f9); }
+.disc-sugg-h { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted, #64748b); padding: 8px 10px 2px; }

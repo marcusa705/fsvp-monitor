@@ -492,7 +492,7 @@ def more_to_do():
 
 
 def main():
-    cfg = vettly("config")
+    cfg = vettly("config", runner=os.environ.get("GITHUB_RUN_ID"))
     all_keys = {f"fei:{f['fei_number']}" for f in cfg["feis"]} | {f"name2:{s['supplier_id']}" for s in cfg["names"]} | {DIR_KEY, PROD_KEY, REF_KEY}
     log(f"{len({f['fei_number'] for f in cfg['feis']})} FEIs, {len(cfg['names'])} suppliers to match")
     files = {f["file_name"]: f for f in cfg["files"]}
