@@ -406,16 +406,16 @@ async function discoveryPage() {
   const box = $("#disc-results");
   if (!rows.length) { box.innerHTML = `<div class="card"><p>No manufacturers found for “${esc(term)}”${cc ? ` in ${esc(cName(cc))}` : ""}. Try a shorter or more general word (FDA's product names are like “CORN, HOMINY GRITS”).</p></div>`; return; }
   box.innerHTML = `<p class="small"><strong>${rows.length}${rows.length === 100 ? "+" : ""} manufacturer${rows.length === 1 ? "" : "s"}</strong> found, most shipments first.</p>
-    <div class="card disc-card"><div class="table-wrap"><table class="fac-table">
+    <div class="card disc-card"><div class="table-wrap"><table class="fac-table stack">
       <thead><tr><th>Manufacturer</th><th>FEI</th><th>Matching products</th><th>Shipment lines</th><th>Last shipped</th><th></th></tr></thead>
       <tbody>${rows.map((r, i) => {
         const sup = mine.get(String(r.fei_number)), prods = r.products ?? [];
         return `<tr>
           <td><strong>${esc(r.name)}</strong><div class="muted small">${esc([r.city, cName(r.country)].filter(Boolean).join(", "))}</div></td>
-          <td class="nowrap"><a href="https://datadashboard.fda.gov/oii/firmprofile.htm?FEIs=${esc(r.fei_number)}" target="_blank" rel="noopener">${esc(r.fei_number)} ↗</a></td>
-          <td>${prods.slice(0, 2).map((p) => `<div>${esc(p.desc)} <span class="muted small">(${esc(p.code)})</span></div>`).join("")}${prods.length > 2 ? `<div class="muted small">+${prods.length - 2} more</div>` : ""}</td>
-          <td class="nowrap">${r.lines_total}</td>
-          <td class="nowrap">${fmtDate(r.last_seen)}</td>
+          <td data-l="FEI" class="nowrap"><a href="https://datadashboard.fda.gov/oii/firmprofile.htm?FEIs=${esc(r.fei_number)}" target="_blank" rel="noopener">${esc(r.fei_number)} ↗</a></td>
+          <td data-l="Products">${prods.slice(0, 2).map((p) => `<div>${esc(p.desc)} <span class="muted small">(${esc(p.code)})</span></div>`).join("")}${prods.length > 2 ? `<div class="muted small">+${prods.length - 2} more</div>` : ""}</td>
+          <td data-l="Shipment lines" class="nowrap">${r.lines_total}</td>
+          <td data-l="Last shipped" class="nowrap">${fmtDate(r.last_seen)}</td>
           <td class="nowrap">${sup ? `<a href="#/suppliers/${esc(sup.id)}/overview">In Vettly →</a>` : canEdit() ? `<button type="button" class="link" data-disc-add="${i}">Add as supplier</button>` : ""}</td></tr>`;
       }).join("")}</tbody></table></div>
       <p class="help small">Shipment lines are FDA import entry lines for the matching products (one shipment is often several lines), from every US importer, not only VICS. FEI links open the firm's FDA profile.</p></div>`;
@@ -1920,7 +1920,7 @@ function healthCard(rows) {
 
 // Quiet refresh: every 2 hours (and when the tab comes back after a while) re-check sign-in, re-load the
 // current screen's data unless someone is typing, and offer a reload when a newer app version is published.
-const APP_VERSION = "2026.12.12-2";
+const APP_VERSION = "2026.12.12-3";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
@@ -2670,19 +2670,19 @@ async function paintImportEntries(box, s, pick) {
       ${nums.sort((a, b) => byFei.get(b).length - byFei.get(a).length).map((n) => `<a href="#/suppliers/${s.id}/imports?fei=${n}" class="${cur === n ? "on" : ""}" title="${esc(label(n))}">FEI ${n} <span class="ie-n">${byFei.get(n).length} lines</span><span class="ie-tab-sub">${esc(label(n))}</span></a>`).join("")}
     </nav>`;
     const row = (l, i) => `<tr class="${i >= IE_PAGE ? "ie-more hidden" : ""}">
-      <td class="nowrap">${l.arrival_date ? fmtDate(l.arrival_date) : `<span class="muted">${esc((l.arrival_raw ?? "").slice(0, 10) || "—")}</span>`}</td>
-      <td class="nowrap">${esc(l.shipment_id)}</td>
-      <td>${esc(l.product_description ?? "")} <span class="muted small">(${esc(l.product_code ?? "")})</span></td>
-      ${cur ? "" : `<td class="nowrap">FEI ${esc(l.manufacturer_fei)}</td>`}
-      <td class="nowrap">${esc(l.port_district ?? "")}</td>
-      <td>${esc(l.filer_name ?? "")}</td>
-      <td>${ieDecision(l.final_disposition)}${l.final_disposition_at ? `<div class="muted small">${fmtDate(String(l.final_disposition_at).slice(0, 10))}</div>` : ""}</td></tr>`;
+      <td data-l="Arrival" class="nowrap">${l.arrival_date ? fmtDate(l.arrival_date) : `<span class="muted">${esc((l.arrival_raw ?? "").slice(0, 10) || "—")}</span>`}</td>
+      <td data-l="Entry / line" class="nowrap">${esc(l.shipment_id)}</td>
+      <td data-l="Product">${esc(l.product_description ?? "")} <span class="muted small">(${esc(l.product_code ?? "")})</span></td>
+      ${cur ? "" : `<td data-l="Facility" class="nowrap">FEI ${esc(l.manufacturer_fei)}</td>`}
+      <td data-l="Port" class="nowrap">${esc(l.port_district ?? "")}</td>
+      <td data-l="Broker">${esc(l.filer_name ?? "")}</td>
+      <td data-l="FDA decision">${ieDecision(l.final_disposition)}${l.final_disposition_at ? `<div class="muted small">${fmtDate(String(l.final_disposition_at).slice(0, 10))}</div>` : ""}</td></tr>`;
     const candCard = cands.length ? `<div class="card" id="ie-cands"><h2>Possible FEIs for this supplier <span class="muted small">(${cands.length})</span></h2>
       <p class="help">FDA shipment records where the manufacturer name looks like this supplier but the FEI isn't on file. Nothing is added until you confirm. Confirmed FEIs show here in Import history (they aren't added to FDA monitoring).</p>
       <div class="table-wrap"><table class="stack"><thead><tr><th>Name at FDA</th><th>FEI</th><th>Address</th><th>Shipment lines</th><th></th></tr></thead><tbody>
-      ${cands.map((c) => `<tr><td>${esc(c.fda_name ?? "")}</td><td class="nowrap"><a href="${fdaProfile(c.fei_number)}" target="_blank" rel="noopener">${esc(c.fei_number)} ↗</a></td>
-        <td>${esc([c.fda_address, c.fda_city, c.country].filter(Boolean).join(", "))}</td>
-        <td class="nowrap">${c.line_count}${c.first_arrival ? `<div class="muted small">${fmtDate(c.first_arrival)} – ${fmtDate(c.last_arrival)}</div>` : ""}</td>
+      ${cands.map((c) => `<tr><td data-l="Name at FDA">${esc(c.fda_name ?? "")}</td><td data-l="FEI" class="nowrap"><a href="${fdaProfile(c.fei_number)}" target="_blank" rel="noopener">${esc(c.fei_number)} ↗</a></td>
+        <td data-l="Address">${esc([c.fda_address, c.fda_city, c.country].filter(Boolean).join(", "))}</td>
+        <td data-l="Shipment lines" class="nowrap">${c.line_count}${c.first_arrival ? `<div class="muted small">${fmtDate(c.first_arrival)} – ${fmtDate(c.last_arrival)}</div>` : ""}</td>
         <td class="nowrap">${canEdit() ? `<button data-iec="${esc(c.fei_number)}" data-ok="1" class="primary">Yes, it's them</button> <button data-iec="${esc(c.fei_number)}" data-ok="0">Not them</button>` : ""}</td></tr>`).join("")}
       </tbody></table></div></div>` : "";
     box.innerHTML = `${candCard}<div class="card" id="ie-card"><div class="card-head"><h2>Import history <span class="muted small">FDA entry records</span></h2></div>
@@ -5009,14 +5009,14 @@ function facilityTable(fs, D) {
   const rows = fs.map((f) => ({ f, insp: facEvents(D, f, "inspection"), ref: facEvents(D, f, "import_refusal") }))
     .sort((a, b) => String(b.insp[0]?.event_date ?? "").localeCompare(String(a.insp[0]?.event_date ?? "")) || b.ref.length - a.ref.length || facPlace(a.f).localeCompare(facPlace(b.f)));
   return `<section class="card fac-table-card">
-    <div class="table-wrap"><table class="fac-table">
+    <div class="table-wrap"><table class="fac-table stack">
       <thead><tr><th>Facility</th><th>FEI</th><th>FDA inspections</th><th>Import refusals</th><th>Shipments (FDA)</th><th></th></tr></thead>
       <tbody>${rows.map(({ f, insp, ref }) => `<tr class="click" data-fac-row="${esc(f.id)}" title="Open this facility">
         <td><strong>${esc(facPlace(f) || "Location not entered")}</strong> ${facMatchNote(f)}<div class="muted small">${esc(f.short_name || f.name)}${f.fda_locked ? ` · <span title="${esc(f.fda_source ?? "From FDA records")}">From FDA</span>` : ""}</div></td>
-        <td class="nowrap">${facFeiLink(f)}</td>
-        <td class="nowrap">${insp.length ? `${insp.length} · <span class="rp-pill ${facTone(insp[0].classification)}">${esc(String(insp[0].classification ?? "").match(/\b(OAI|VAI|NAI)\b/)?.[1] ?? "—")}</span> <span class="muted small">${fmtDate(insp[0].event_date)}</span>` : `<span class="muted">None</span>`}</td>
-        <td class="nowrap">${ref.length ? `<span class="rp-pill rp-bad">${ref.length}</span> <span class="muted small">last ${fmtDate(ref[0].event_date)}</span>` : `<span class="muted">None</span>`}</td>
-        <td class="nowrap">${facShip(f)}</td>
+        <td data-l="FEI" class="nowrap">${facFeiLink(f)}</td>
+        <td data-l="FDA inspections" class="nowrap">${insp.length ? `${insp.length} · <span class="rp-pill ${facTone(insp[0].classification)}">${esc(String(insp[0].classification ?? "").match(/\b(OAI|VAI|NAI)\b/)?.[1] ?? "—")}</span> <span class="muted small">${fmtDate(insp[0].event_date)}</span>` : `<span class="muted">None</span>`}</td>
+        <td data-l="Import refusals" class="nowrap">${ref.length ? `<span class="rp-pill rp-bad">${ref.length}</span> <span class="muted small">last ${fmtDate(ref[0].event_date)}</span>` : `<span class="muted">None</span>`}</td>
+        <td data-l="Shipments" class="nowrap">${facShip(f)}</td>
         <td class="nowrap">${canEdit() ? `<button type="button" class="link" data-fac-edit="${esc(f.id)}">Edit</button>` : ""}</td></tr>`).join("")}</tbody>
     </table></div>
     <p class="help small">Inspections and refusals are FDA's records for each facility's FEI. Shipments are FDA import entry lines since Oct 2021. Click a facility for details.${rows.some(({ f }) => facNameMatch(f)) ? " <strong>Check match</strong> = linked by company name, so it may not be this supplier; open it to confirm." : ""}</p>

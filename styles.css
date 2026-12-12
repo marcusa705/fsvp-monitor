@@ -1349,3 +1349,18 @@ button.tcard:hover { border-color: #9CA3AF; box-shadow: 0 1px 4px rgba(0,0,0,.08
 .disc-form input, .disc-form select { font-weight: 400; }
 .disc-card { padding: 0; overflow: hidden; }
 .disc-card .help { padding: 8px 14px 12px; margin: 0; }
+/* Phones (Dec 12): facility bar wraps; new tables stack as cards (see .stack); no Print button */
+@media (max-width: 600px) {
+  .fac-bar { flex-wrap: wrap; }
+  .fac-pills { flex-wrap: wrap; overflow: visible; }
+  .fac-dd, .fac-dd select { width: 100%; max-width: none; }
+  .fac-add { width: 100%; }
+  .sup-print { display: none !important; }
+  .fac-table.stack td, .ih-table.stack td { padding-inline-end: 14px; }
+  .fac-table.stack tr { padding-inline: 14px; }
+  .disc-form label, .disc-form button { flex: 1 1 100%; }
+  .ie-tabs a { max-width: 100%; flex: 1 1 100%; }
+  .fac-match-note .link { display: block; margin: 6px 0 0; }
+  .fac-table.stack td:first-child, .fac-table.stack td:last-child { padding-inline-start: 0; }
+  .fac-table.stack td:first-child::before, .fac-table.stack td:last-child::before { display: none; }
+}
