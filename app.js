@@ -1548,16 +1548,16 @@ async function adminUsers() {
         ${activeCompanies().length ? `<fieldset class="wide co-checks"><legend>Companies they can see <span class="muted small">(admins always see all)</span></legend>${activeCompanies().map((c) => `<label class="check"><input type="checkbox" name="co" value="${c.id}" ${CO === c.id || activeCompanies().length === 1 ? "checked" : ""}> ${esc(c.name)}</label>`).join("")}</fieldset>` : ""}
         <div class="wide"><button class="primary" type="submit">Add user and send invite</button> <span class="muted small">Admins only. If they already have a login, their access is simply turned on.</span></div>
       </form></div>
-    <div class="card feat-card" id="features"><div class="feat-head"><h2>Features</h2>
-      <label>Person<select id="feat-who">${staff.filter((u) => u.active).map((u) => `<option value="${esc(u.email)}">${esc(u.full_name ?? u.email)}${u.role === "admin" ? " (admin)" : ""}</option>`).join("")}</select></label></div>
-      <div id="feat-grid"></div></div>
     <div class="card"><h2>What each level can do</h2><table><tbody>
       <tr><th>Admin</th><td>Everything employees can do, plus: manage users, email notifications, system health and reports; change a supplier's FSVP status; confirm FEI numbers and FDA matches; close FDA alerts; archive, delete or restore suppliers; see the audit trail.</td></tr>
       <tr><th>Employee</th><td>See every supplier, FDA scorecard, alert and import history, use Product discovery, and add suppliers, facilities, documents and records. Can't make the admin decisions above.</td></tr>
       <tr><th>Viewer</th><td>See everything, change nothing. Good for purchasing or auditors.</td></tr></tbody></table>
       <p class="muted small"><strong>Features:</strong> each person's access level ticks a starting set; use the Features box above to turn any one on or off for just that person (admins always have everything).</p>
       <p class="muted small">Employees and viewers only see the companies ticked for them. Admins see every company. The database enforces these rules too, not just the screens.</p>
-      <p class="muted small">Signing evaluations and approving CAPAs also requires being listed as a qualified individual.</p></div>`;
+      <p class="muted small">Signing evaluations and approving CAPAs also requires being listed as a qualified individual.</p></div>
+    <div class="card feat-card" id="features"><div class="feat-head"><h2>Features</h2>
+      <label>Person<select id="feat-who">${staff.filter((u) => u.active).map((u) => `<option value="${esc(u.email)}">${esc(u.full_name ?? u.email)}${u.role === "admin" ? " (admin)" : ""}</option>`).join("")}</select></label></div>
+      <div id="feat-grid"></div></div>`;
   const call = async (body) => {
     const { data, error } = await sb.functions.invoke("admin-users", { body });
     let msg = data;
@@ -2204,7 +2204,7 @@ if (location.hostname !== LIVE_HOST && location.hostname !== "localhost") {
   document.body.prepend(bar);
   document.title = "Prototype · " + document.title;
 }
-const APP_VERSION = "2026.12.14-4";
+const APP_VERSION = "2026.12.14-5";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
