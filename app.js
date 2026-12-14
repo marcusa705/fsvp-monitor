@@ -2139,6 +2139,16 @@ function healthCard(rows) {
 
 // Quiet refresh: every 2 hours (and when the tab comes back after a while) re-check sign-in, re-load the
 // current screen's data unless someone is typing, and offer a reload when a newer app version is published.
+// Prototype label (Marcus, Dec 14): any copy of the app not at the live address says so at the top, because it uses the
+// live data. The code is otherwise identical to the live app, so promoting a change is just merging this branch.
+const LIVE_HOST = "fsvp-monitor.vercel.app";
+if (location.hostname !== LIVE_HOST && location.hostname !== "localhost") {
+  const bar = document.createElement("div");
+  bar.className = "proto-bar";
+  bar.innerHTML = `<strong>Prototype</strong> · uses the live data, so anything you save here is real · <a href="https://${LIVE_HOST}/">Open the live app</a>`;
+  document.body.prepend(bar);
+  document.title = "Prototype · " + document.title;
+}
 const APP_VERSION = "2026.12.12-20";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
