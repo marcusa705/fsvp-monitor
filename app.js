@@ -1533,10 +1533,9 @@ async function adminUsers() {
   if (adminOnly()) return;
   const [staff, sc] = await Promise.all([q(sb.from("staff").select("*").order("email")), q(sb.from("staff_companies").select("*"))]);
   view.innerHTML = `${head("Users & access", "Who can sign in to the FSVP app and what they can do. Only admins can add users or change access. Turning someone off keeps their history; nobody is ever deleted.", `<button class="primary" id="add-user-btn">+ Add user</button>`)}
-    <div class="card"><table class="stack"><thead><tr><th>Person</th><th>Access level</th><th>Features</th><th>Companies</th><th>Status</th><th></th></tr></thead><tbody>${staff.map((u) => `<tr>
+    <div class="card"><table class="stack"><thead><tr><th>Person</th><th>Access level</th><th>Companies</th><th>Status</th><th></th></tr></thead><tbody>${staff.map((u) => `<tr>
       <td><strong>${esc(u.full_name ?? u.email)}</strong><div class="muted small">${esc(u.email)}</div></td>
       <td><select data-role="${esc(u.email)}" aria-label="Access level for ${esc(u.email)}" ${u.email === me.email.toLowerCase() ? "disabled" : ""}>${opts(Object.entries(ROLES), u.role)}</select></td>
-      <td data-l="Features">${featureBoxes(u)}</td>
       <td>${companyChecks(u, sc)}</td>
       <td>${u.active ? badge("ok", "Active") : badge("muted", "Access off")}</td>
       <td>${u.email === me.email.toLowerCase() ? `<span class="muted small">That's you</span>` : `<button data-active="${esc(u.email)}" data-to="${!u.active}">${u.active ? "Turn access off" : "Turn access on"}</button>`}</td></tr>`).join("")}</tbody></table></div>
@@ -1549,11 +1548,14 @@ async function adminUsers() {
         ${activeCompanies().length ? `<fieldset class="wide co-checks"><legend>Companies they can see <span class="muted small">(admins always see all)</span></legend>${activeCompanies().map((c) => `<label class="check"><input type="checkbox" name="co" value="${c.id}" ${CO === c.id || activeCompanies().length === 1 ? "checked" : ""}> ${esc(c.name)}</label>`).join("")}</fieldset>` : ""}
         <div class="wide"><button class="primary" type="submit">Add user and send invite</button> <span class="muted small">Admins only. If they already have a login, their access is simply turned on.</span></div>
       </form></div>
+    <div class="card feat-card" id="features"><div class="feat-head"><h2>Features</h2>
+      <label>Person<select id="feat-who">${staff.filter((u) => u.active).map((u) => `<option value="${esc(u.email)}">${esc(u.full_name ?? u.email)}${u.role === "admin" ? " (admin)" : ""}</option>`).join("")}</select></label></div>
+      <div id="feat-grid"></div></div>
     <div class="card"><h2>What each level can do</h2><table><tbody>
       <tr><th>Admin</th><td>Everything employees can do, plus: manage users, email notifications, system health and reports; change a supplier's FSVP status; confirm FEI numbers and FDA matches; close FDA alerts; archive, delete or restore suppliers; see the audit trail.</td></tr>
       <tr><th>Employee</th><td>See every supplier, FDA scorecard, alert and import history, use Product discovery, and add suppliers, facilities, documents and records. Can't make the admin decisions above.</td></tr>
       <tr><th>Viewer</th><td>See everything, change nothing. Good for purchasing or auditors.</td></tr></tbody></table>
-      <p class="muted small"><strong>Features:</strong> each person's access level ticks a starting set of features; open "Features" on their row to turn any one on or off for just that person (admins always have everything).</p>
+      <p class="muted small"><strong>Features:</strong> each person's access level ticks a starting set; use the Features box above to turn any one on or off for just that person (admins always have everything).</p>
       <p class="muted small">Employees and viewers only see the companies ticked for them. Admins see every company. The database enforces these rules too, not just the screens.</p>
       <p class="muted small">Signing evaluations and approving CAPAs also requires being listed as a qualified individual.</p></div>`;
   const call = async (body) => {
@@ -1580,32 +1582,35 @@ async function adminUsers() {
     if (d.role !== "admin") for (const id of cos) await setStaffCompany(d.email.trim().toLowerCase(), id, true);
     route();
   });
-  // Feature checkboxes: save only what differs from the person's access-level defaults.
-  $$("[data-feat]").forEach((cb) => cb.addEventListener("change", async () => {
-    const u = staff.find((x) => x.email === cb.dataset.featEmail);
-    const f = { ...(u.features ?? {}) }, k = cb.dataset.feat;
-    if (cb.checked === (FEATURE_DEFAULT[u.role] ?? []).includes(k)) delete f[k]; else f[k] = cb.checked;
-    cb.disabled = true;
-    const { error } = await sb.from("staff").update({ features: f }).eq("email", u.email);
-    cb.disabled = false;
-    if (error) { cb.checked = !cb.checked; return toast("Couldn't save: " + error.message, 6000); }
-    u.features = f;
-    const label = FEATURES.flatMap(([, l]) => l).find(([x]) => x === k)?.[1] ?? k;
-    toast(`${label} ${cb.checked ? "turned on" : "turned off"} for ${u.full_name ?? u.email}.`);
-    const n = cb.closest("details")?.querySelector("[data-feat-count]"); if (n) n.textContent = featureCount(u);
-  }));
+  // Features card: pick a person, tick boxes; save only what differs from their access-level defaults.
+  const who = $("#feat-who"), grid = $("#feat-grid");
+  const drawFeat = () => {
+    const u = staff.find((x) => x.email === who.value); if (!u) return;
+    grid.innerHTML = featureGrid(u);
+    $$("[data-feat]", grid).forEach((cb) => cb.addEventListener("change", async () => {
+      const f = { ...(u.features ?? {}) }, k = cb.dataset.feat;
+      if (cb.checked === (FEATURE_DEFAULT[u.role] ?? []).includes(k)) delete f[k]; else f[k] = cb.checked;
+      cb.disabled = true;
+      const { error } = await sb.from("staff").update({ features: f }).eq("email", u.email);
+      cb.disabled = false;
+      if (error) { cb.checked = !cb.checked; return toast("Couldn't save: " + error.message, 6000); }
+      u.features = f;
+      const label = FEATURES.flatMap(([, l]) => l).find(([x]) => x === k)?.[1] ?? k;
+      toast(`${label} ${cb.checked ? "turned on" : "turned off"} for ${u.full_name ?? u.email}.`);
+    }));
+  };
+  if (who) { const firstNonAdmin = staff.find((u) => u.active && u.role !== "admin"); if (firstNonAdmin) who.value = firstNonAdmin.email; who.addEventListener("change", drawFeat); drawFeat(); }
   $$("[data-sc-email]").forEach((cb) => cb.addEventListener("change", async () => {
     await setStaffCompany(cb.dataset.scEmail, cb.dataset.scCo, cb.checked);
     toast(`${cb.checked ? "Added" : "Removed"} ${coName(cb.dataset.scCo)} for ${cb.dataset.scEmail}.`); route();
   }));
 }
 
-const featureCount = (u) => { const all = FEATURES.flatMap(([, l]) => l); return `${all.filter(([k]) => featureOn(u, k)).length} of ${all.length} on`; };
-function featureBoxes(u) {
+function featureGrid(u) {
   const admin = u.role === "admin";
-  return `<details class="feat-dd"><summary><span data-feat-count>${admin ? "All 12 on (admin)" : featureCount(u)}</span> ▾</summary><div class="feat-list">${FEATURES.map(([g, list]) => `<fieldset><legend>${esc(g)}</legend>${list.map(([k, l]) =>
-    `<label class="check"><input type="checkbox" ${admin ? "checked disabled" : `data-feat="${k}" data-feat-email="${esc(u.email)}" ${featureOn(u, k) ? "checked" : ""}`}> ${esc(l)}</label>`).join("")}</fieldset>`).join("")}
-    <p class="muted small">${admin ? "Admins always have every feature. To choose features for this person, set their access level to Employee or Viewer first." : "Ticked boxes start from their access level; change any box for this person."}</p></div></details>`;
+  return `<div class="feat-grid">${FEATURES.map(([g, list]) => `<fieldset><legend>${esc(g)}</legend>${list.map(([k, l]) =>
+    `<label class="check"><input type="checkbox" ${admin ? "checked disabled" : `data-feat="${k}" ${featureOn(u, k) ? "checked" : ""}`}> ${esc(l)}</label>`).join("")}</fieldset>`).join("")}</div>
+    <p class="muted small">${admin ? "Admins always have every feature. To choose features for this person, set their access level to Employee or Viewer above." : "Their access level ticks a starting set; any box you change saves right away and applies to this person only."}</p>`;
 }
 
 // ---------- Admin: audit trail ----------
@@ -2199,7 +2204,7 @@ if (location.hostname !== LIVE_HOST && location.hostname !== "localhost") {
   document.body.prepend(bar);
   document.title = "Prototype · " + document.title;
 }
-const APP_VERSION = "2026.12.14-3";
+const APP_VERSION = "2026.12.14-4";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });

@@ -1404,3 +1404,11 @@ button.tcard:hover { border-color: #9CA3AF; box-shadow: 0 1px 4px rgba(0,0,0,.08
 .feat-list fieldset { border: 0; padding: 0; margin: 0 0 8px; }
 .feat-list legend { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted, #64748b); padding: 0; margin-bottom: 2px; }
 .feat-list label.check { display: flex; gap: 6px; align-items: center; font-size: 13px; padding: 2px 0; }
+.feat-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.feat-head h2 { margin: 0; }
+.feat-head label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; min-width: 240px; }
+.feat-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.feat-grid fieldset { border: 1px solid var(--line, #e2e8f0); border-radius: 10px; padding: 10px 14px 12px; margin: 0; }
+.feat-grid legend { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted, #64748b); padding: 0 4px; }
+.feat-grid label.check { display: flex; gap: 8px; align-items: center; font-size: 14px; padding: 6px 0; }
+@media (max-width: 760px) { .feat-grid { grid-template-columns: 1fr; } .feat-head label { min-width: 0; width: 100%; } }
