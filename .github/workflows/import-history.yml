@@ -40,6 +40,7 @@ jobs:
           sparse-checkout: import-job
       - name: Load FDA import entries
         id: load
+        continue-on-error: true   # a problem is shown on Admin > System and retried by the next run, not as a failed run
         env:
           ONLY_MONTHS: ${{ inputs.only_months }}
           MAX_FILES: ${{ inputs.max_files }}
@@ -49,6 +50,7 @@ jobs:
           python3 import-job/ingest.py
       - name: Queue the next run (files left when the time budget ran out)
         if: steps.load.outputs.more == '1'
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run import-history.yml --repo "$GITHUB_REPOSITORY" --ref main

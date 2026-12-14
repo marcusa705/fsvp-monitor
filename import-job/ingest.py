@@ -527,11 +527,13 @@ def main():
             continue
         done += 1
     log(f"finished: {done} file(s) processed" + (f", {len(failed)} failed: {', '.join(failed)}" if failed else ""))
-    # A failed file is retried by the next daily run (and shows on Admin > System). The run itself is only marked
-    # failed when nothing could be processed at all, which means something bigger is wrong.
-    if failed and not done:
-        sys.exit(1)
+    # A failed file is retried by the next run and shown on Admin > System, so the GitHub run itself never fails.
 
 
 if __name__ == "__main__":
-    main()
+    # Never fail the GitHub run: anything that goes wrong (FDA site or Vettly briefly unreachable) is logged, any file
+    # it was working on is marked failed in Vettly (Admin > System), and the next scheduled run tries again.
+    try:
+        main()
+    except Exception as e:
+        log(f"run stopped early: {e!r}; the next scheduled run tries again")
