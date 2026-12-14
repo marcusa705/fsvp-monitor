@@ -1411,4 +1411,4 @@ button.tcard:hover { border-color: #9CA3AF; box-shadow: 0 1px 4px rgba(0,0,0,.08
 .feat-grid fieldset { border: 1px solid var(--line, #e2e8f0); border-radius: 10px; padding: 10px 14px 12px; margin: 0; }
 .feat-grid legend { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted, #64748b); padding: 0 4px; }
 .feat-grid label.check { display: flex; gap: 8px; align-items: center; font-size: 14px; padding: 6px 0; }
-@media (max-width: 760px) { .feat-grid { grid-template-columns: 1fr; } .feat-head label { min-width: 0; width: 100%; } }
+@media (max-width: 760px) { .feat-grid { gap: 6px; } .feat-grid fieldset { padding: 6px 6px 8px; } .feat-grid legend { font-size: 10px; letter-spacing: 0; } .feat-grid label.check { font-size: 12px; gap: 4px; align-items: flex-start; line-height: 1.25; padding: 5px 0; } .feat-grid label.check input { margin-top: 1px; flex: none; } .feat-head label { min-width: 0; width: 100%; } }

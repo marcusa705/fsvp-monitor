@@ -2204,7 +2204,7 @@ if (location.hostname !== LIVE_HOST && location.hostname !== "localhost") {
   document.body.prepend(bar);
   document.title = "Prototype · " + document.title;
 }
-const APP_VERSION = "2026.12.14-5";
+const APP_VERSION = "2026.12.14-6";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
