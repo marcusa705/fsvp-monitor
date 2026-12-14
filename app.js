@@ -40,7 +40,8 @@ const PATHWAYS = {
 const PATHWAY_SHORT = { full: "Full FSVP", exempt: "Exempt", haccp: "Juice/seafood HACCP", customer_control: "Customer control (1.507)", small_supplier: "Small supplier (1.512)", recognized_system: "Recognized system (1.513)" };
 const SUPPLIER_TYPE = { manufacturer: "Makes the food (manufacturer / grower)", trader: "Trader, exporter or distributor", unknown: "Not confirmed yet" };
 const LANGS = ["English", "Portuguese", "Spanish", "French", "Dutch", "Arabic", "Hindi", "Thai", "Chinese", "Sinhala", "Urdu", "Other"];
-const ROLES = { admin: "Admin — everything, including users", editor: "Editor — add and change records", viewer: "Viewer — read only" };
+const ROLES = { admin: "Admin — everything, including users and accuracy decisions", editor: "Employee — view everything, add suppliers and records", viewer: "Viewer — read only" };
+const ROLE_NAME = { admin: "Admin", editor: "Employee", viewer: "Viewer" };
 const SUP_TABS = [["overview", "Overview & Risk"], ["items", "Linked SKUs & Items"], ["verification", "Verification Schedule & History"], ["reevaluations", "3-Year Reevaluations"], ["documents", "Documents & Translations"], ["capas", "CAPAs"]];
 let me = null, myRole = "viewer";
 
@@ -76,6 +77,15 @@ const empty = (title, text, btn = "") => `<div class="empty-box"><strong>${esc(t
 const head = (title, help, right = "") => `<div class="page-head"><div><h1>${esc(title)}</h1>${help ? `<p class="help">${esc(help)}</p>` : ""}</div><div class="actions">${right}</div></div>`;
 const linkBtn = (hash, label, cls = "") => `<a class="btn ${cls}" href="${esc(hash)}">${esc(label)}</a>`;
 const canEdit = () => myRole === "admin" || myRole === "editor";
+// Admin controls (Dec 14, Marcus): changes that decide whether Vettly's data is accurate are admins only (supplier status,
+// FEI numbers, confirming FDA matches, closing FDA alerts, archive / delete / restore). The database enforces the same rule.
+const isAdmin = () => myRole === "admin";
+// Supplier FSVP status is admins only. When an editor's action would change it (signing an evaluation, a hold), their
+// record is still saved and they're told an admin needs to update the status.
+async function setSupplierStatus(id, status) {
+  if (!isAdmin()) { toast(`Saved. Only an admin can change the supplier's status, so ask an admin to set it to "${STATUS_LABEL[status] ?? status}".`, 8000); return; }
+  await q(sb.from("suppliers").update({ fsvp_status: status }).eq("id", id));
+}
 // Round initials badge (supplier "profile picture"); color picked from the name so it stays the same.
 const AV_COLORS = ["#2563EB", "#7C3AED", "#DB2777", "#EA580C", "#059669", "#0891B2", "#4F46E5", "#B45309"];
 const avatar = (name = "") => { const w = String(name).replace(/[^A-Za-z0-9 ]/g, " ").trim().split(/\s+/).filter(Boolean); const ini = ((w[0]?.[0] ?? "?") + (w[1]?.[0] ?? "")).toUpperCase(); let h = 0; for (const c of String(name)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return `<span class="avatar" style="background:${AV_COLORS[h % AV_COLORS.length]}" aria-hidden="true">${esc(ini)}</span>`; };
@@ -217,7 +227,7 @@ function queueTable(rows, limit) {
     const [tone, label] = PRIO[Math.min(r.prio, 3)];
     return `<tr><td>${badge(tone, label)}</td><td><div class="muted small">${esc(r.kind)}</div><strong>${esc(r.title)}</strong></td>
       <td>${r.sid ? `<a href="#/suppliers/${esc(r.sid)}">${esc(r.supplier)}</a>` : "—"}</td><td>${r.itemId ? `<a href="#/items/${esc(r.itemId)}">${esc(r.item)}</a>` : esc(r.item || "—")}</td>
-      <td>${r.dueText}</td><td class="actions">${r.actions.filter(([h]) => canEdit() || !/capas\/new|sign=|ha=new/.test(h)).map(([h, l], i) => linkBtn(h, l, i === 0 ? "primary" : "")).join("")}${r.alert && canEdit() ? `<button data-res="${esc(r.alert.id)}">Done</button>` : ""}</td></tr>`;
+      <td>${r.dueText}</td><td class="actions">${r.actions.filter(([h]) => canEdit() || !/capas\/new|sign=|ha=new/.test(h)).map(([h, l], i) => linkBtn(h, l, i === 0 ? "primary" : "")).join("")}${r.alert && isAdmin() ? `<button data-res="${esc(r.alert.id)}">Done</button>` : ""}</td></tr>`;
   }).join("")}</tbody></table>`;
 }
 function wireAlertDone(root = view) {
@@ -271,7 +281,7 @@ async function setSession(session) {
   document.body.classList.toggle("viewer", !canEdit());
   $("#admin-menu").classList.toggle("hidden", myRole !== "admin");
   $("#reporting-link")?.classList.toggle("hidden", myRole !== "admin");
-  $("#role-label").textContent = { admin: "Admin", editor: "Editor", viewer: "Viewer (read only)" }[myRole];
+  $("#role-label").textContent = { admin: "Admin", editor: "Employee", viewer: "Viewer (read only)" }[myRole];
   await loadCompanies();
   loadSupplierMenu();
   if (!COMPANIES.length && myRole !== "admin") { view.innerHTML = `<div class="card"><h2>No company yet</h2><p>You're signed in, but no company has been assigned to you. Ask an admin to tick your company under Admin → Users &amp; access.</p></div>`; return; }
@@ -749,10 +759,10 @@ async function supplierWorkspace(id, tab) {
       ${ffrCard(s)}
       <div class="card hidden" id="sup-details-card"><h2>Supplier details</h2>
         <form id="sup-form" class="form-grid">
-          <label>FSVP status<select name="fsvp_status">${opts(STATUSES.map((x) => [x, `${STATUS_LABEL[x]} — ${STATUS_HELP[x]}`]), s.fsvp_status)}</select></label>
+          <label>FSVP status<select name="fsvp_status" ${isAdmin() ? "" : "disabled title=\"Only an admin can change this\""}>${opts(STATUSES.map((x) => [x, `${STATUS_LABEL[x]} — ${STATUS_HELP[x]}`]), s.fsvp_status)}</select></label>
           <label>What kind of supplier?<select name="supplier_type">${opts(Object.entries(SUPPLIER_TYPE), s.supplier_type ?? "unknown")}</select><span class="hint">FSVP covers the plant that makes the food. For traders, name the manufacturer on each item.</span></label>
           <label>Risk tier<select name="risk_level">${opts([["", "Not set"], ["low", "Low"], ["medium", "Medium"], ["high", "High"]], s.risk_level)}</select></label>
-          <label>FDA FEI<input name="fei_number" inputmode="numeric" value="${esc(s.fei_number ?? "")}"></label>
+          <label>FDA FEI<input name="fei_number" inputmode="numeric" value="${esc(s.fei_number ?? "")}" ${isAdmin() ? "" : "readonly title=\"Only an admin can change this\""}></label>
           <label>DUNS<input name="duns" value="${esc(s.duns ?? "")}"></label>
           <label>Supplier contact name<input name="contact_name" value="${esc(s.contact_name ?? "")}"></label>
           <label>Supplier contact email<input type="email" name="contact_email" value="${esc(s.contact_email ?? "")}"><span class="hint">Used for one-click document requests.</span></label>
@@ -767,7 +777,7 @@ async function supplierWorkspace(id, tab) {
           <strong>${esc(EV_LABEL[e.source] ?? e.source.replace(/_/g, " "))}</strong> ${e.classification ? badge("muted", clsLabel(e.classification)) : ""} <span class="muted">${fmtDate(e.event_date)} · FDA ID ${esc(e.external_id)}</span>
           <div>${esc(e.summary)}</div>
           <div class="actions">${e.url ? `<a href="${esc(e.url)}" target="_blank" rel="noopener">View at FDA ↗</a>` : ""}</div>
-          ${e.needs_match_review && canEdit() ? `<div class="match"><span>Matched by company name. <strong>Is this really this supplier?</strong></span><button data-match="${esc(e.id)}" data-ok="1">Yes, it's them</button><button data-match="${esc(e.id)}" data-ok="0">No, different company</button></div>` : ""}
+          ${e.needs_match_review ? `<div class="match"><span>Matched by company name. <strong>Is this really this supplier?</strong></span>${isAdmin() ? `<button data-match="${esc(e.id)}" data-ok="1">Yes, it's them</button><button data-match="${esc(e.id)}" data-ok="0">No, different company</button>` : `<span class="muted small">An admin needs to confirm this.</span>`}</div>` : ""}
         </div>`).join("") : empty("No FDA records found", "Nothing on file at FDA for this supplier so far.")}
       </details>`;
       if (fk) setTimeout(() => $("#fda")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
@@ -990,7 +1000,7 @@ async function supplierWorkspace(id, tab) {
             await q(sb.from("supplier_foods").update({ link_status: ls, hold_reason: ls === "on_hold" ? "Evaluation rejected" : null }).eq("id", d.food_id));
             if (["pending", "conditional", "approved"].includes(s.fsvp_status) && d.conclusion !== "rejected") {
               const next = d.conclusion === "approved" && links.filter((l) => l.id !== d.food_id).every((l) => l.link_status === "approved") ? "approved" : "conditional";
-              if (next !== s.fsvp_status) await q(sb.from("suppliers").update({ fsvp_status: next }).eq("id", id));
+              if (next !== s.fsvp_status) await setSupplierStatus(id, next);
             }
           }
           done(sign ? "Evaluation saved and signed." : "Evaluation saved. It still needs a qualified individual's signature.");
@@ -1213,7 +1223,7 @@ async function saveHA(D, it, d) {
 
 // ---------- Flow A: onboard a supplier & link an item ----------
 async function onboardWizard() {
-  if (!canEdit()) { view.innerHTML = `<div class="card">${empty("Read-only access", "Ask an admin for Editor access to onboard suppliers.")}</div>`; return; }
+  if (!canEdit()) { view.innerHTML = `<div class="card">${empty("Read-only access", "Ask an admin for Employee access to onboard suppliers.")}</div>`; return; }
   const D = await loadAll();
   const P = qs();
   const W = { sid: P.get("supplier") ?? "", itemId: P.get("item") ?? "", newItem: null, ha: null, haNew: null, tasks: [], step: 1 };
@@ -1324,7 +1334,7 @@ async function onboardWizard() {
         notes: [conditions.length ? "Conditions:\n" + conditions.map((c) => "• " + c).join("\n") : null, r.notes].filter(Boolean).join("\n\n") || null }));
       for (const c of conditions) await q(sb.from("verification_activities").insert({ supplier_id: W.sid, food_id: link.id, activity_type: "other", status: "scheduled", due_date: addDays(30), notes: "Condition: " + c }));
       await q(sb.from("supplier_foods").update({ link_status: r.decision }).eq("id", link.id));
-      if (["pending", "approved", "conditional"].includes(s.fsvp_status)) await q(sb.from("suppliers").update({ fsvp_status: r.decision === "approved" && s.fsvp_status !== "conditional" ? "approved" : "conditional" }).eq("id", W.sid));
+      if (["pending", "approved", "conditional"].includes(s.fsvp_status)) await setSupplierStatus(W.sid, r.decision === "approved" && s.fsvp_status !== "conditional" ? "approved" : "conditional");
     }
     toast(r.decision === "pending" ? "Saved. Finish the hazard analysis and sign-off in the item's panel." : "Onboarded and signed.", 5000);
     go(pairHash(link.id, "hazards"));
@@ -1357,7 +1367,7 @@ async function capasList() {
 }
 
 async function capaNew() {
-  if (!canEdit()) { view.innerHTML = `<div class="card">${empty("Read-only access", "Ask an admin for Editor access.")}</div>`; return; }
+  if (!canEdit()) { view.innerHTML = `<div class="card">${empty("Read-only access", "Ask an admin for Employee access.")}</div>`; return; }
   const D = await loadFsvp();
   const P = qs();
   const sid = P.get("supplier") ?? "";
@@ -1396,7 +1406,7 @@ async function capaNew() {
     if (hold === "lots" && !d.affected_lots) return toast("List the lots to hold.");
     const lotList = (d.affected_lots ?? "").split(/[,;\n]+/).map((x) => x.trim()).filter(Boolean);
     const [ca] = await q(sb.from("corrective_actions").insert({ ...d, source_type: TRIGGER_SOURCE[d.trigger_ref] ?? "other", hold_placed: hold === "lots" ? "item" : hold, status: d.containment ? "in_progress" : "open" }).select());
-    if (hold === "supplier") await q(sb.from("suppliers").update({ fsvp_status: "hold" }).eq("id", d.supplier_id));
+    if (hold === "supplier") await setSupplierStatus(d.supplier_id, "hold");
     if (hold === "item" && D.link[d.food_id]?.link_status !== "on_hold") await q(sb.from("supplier_foods").update({ link_status: "on_hold", hold_reason: "CAPA: " + d.issue.slice(0, 80), hold_scope: "pair" }).eq("id", d.food_id));
     if (hold === "lots") for (const lot of lotList) await q(sb.from("lot_holds").insert({ supplier_id: d.supplier_id, food_id: d.food_id, lot_number: lot, reason: d.issue.slice(0, 200), capa_id: ca.id }));
     if (P.get("coa")) await q(sb.from("coa_results").update({ capa_id: ca.id }).eq("id", P.get("coa")));
@@ -1446,7 +1456,7 @@ async function capaDetail(id) {
     ${closed ? `<div class="card"><h2>Closed</h2><p>Signed off ${fmtDateTime(c.approved_at)} by ${esc(D.qi[c.approver_qi]?.full_name ?? c.approved_by ?? "")}. Fix effective: <strong>${c.effectiveness_verified ? "Yes" : "No"}</strong>.</p></div>` : ""}`;
   $$("[data-hold]").forEach((b) => b.addEventListener("click", async () => {
     const h = b.dataset.hold;
-    if (h === "supplier") await q(sb.from("suppliers").update({ fsvp_status: "hold" }).eq("id", c.supplier_id));
+    if (h === "supplier") await setSupplierStatus(c.supplier_id, "hold");
     if (h === "item") await q(sb.from("supplier_foods").update({ link_status: "on_hold", hold_reason: "CAPA: " + c.issue.slice(0, 80), hold_scope: "pair" }).eq("id", c.food_id));
     if (h !== "none") await q(sb.from("corrective_actions").update({ hold_placed: h }).eq("id", id));
     toast(h === "none" ? "No hold placed." : "Hold placed."); go(`#/capas/${id}`);
@@ -1468,7 +1478,7 @@ async function capaDetail(id) {
     await q(sb.from("corrective_actions").update(patch).eq("id", id));
     if (ok) {
       if (e.target.release_lots?.checked) for (const x of lots.filter((x) => x.status === "on_hold")) await q(sb.from("lot_holds").update({ status: "released" }).eq("id", x.id));
-      if (d.lift && c.hold_placed === "supplier") await q(sb.from("suppliers").update({ fsvp_status: d.lift }).eq("id", c.supplier_id));
+      if (d.lift && c.hold_placed === "supplier") await setSupplierStatus(c.supplier_id, d.lift);
       else if (d.lift && c.food_id) {
         const l = D.link[c.food_id];
         if (l?.hold_scope === "facility") await q(sb.rpc("release_facility_hold", { p_supplier: c.supplier_id }));
@@ -1523,10 +1533,10 @@ async function adminUsers() {
         <div class="wide"><button class="primary" type="submit">Add user and send invite</button> <span class="muted small">Admins only. If they already have a login, their access is simply turned on.</span></div>
       </form></div>
     <div class="card"><h2>What each level can do</h2><table><tbody>
-      <tr><th>Admin</th><td>Everything editors can do, plus manage users, see the audit trail, bulk import, and system settings.</td></tr>
-      <tr><th>Editor</th><td>Add and change suppliers, items, hazard analyses, evaluations, verifications, documents and CAPAs.</td></tr>
+      <tr><th>Admin</th><td>Everything employees can do, plus: manage users, email notifications, system health and reports; change a supplier's FSVP status; confirm FEI numbers and FDA matches; close FDA alerts; archive, delete or restore suppliers; see the audit trail.</td></tr>
+      <tr><th>Employee</th><td>See every supplier, FDA scorecard, alert and import history, use Product discovery, and add suppliers, facilities, documents and records. Can't make the admin decisions above.</td></tr>
       <tr><th>Viewer</th><td>See everything, change nothing. Good for purchasing or auditors.</td></tr></tbody></table>
-      <p class="muted small">Editors and viewers only see the companies ticked for them. Admins see every company.</p>
+      <p class="muted small">Employees and viewers only see the companies ticked for them. Admins see every company. The database enforces these rules too, not just the screens.</p>
       <p class="muted small">Signing evaluations and approving CAPAs also requires being listed as a qualified individual.</p></div>`;
   const call = async (body) => {
     const { data, error } = await sb.functions.invoke("admin-users", { body });
@@ -2542,7 +2552,7 @@ function feiSuggestions(s) {
     <p class="help">FDA has inspected firms with a similar name in ${esc(s.country ?? "this country")}. If one is this supplier's plant, use its FEI so the app can pull its full FDA history.</p>
     <table class="stack"><thead><tr><th>Firm at FDA</th><th>Address</th><th>FEI</th><th>Inspections</th><th></th></tr></thead><tbody>${c.slice(0, 5).map((x) => `<tr><td><strong>${esc(String(x.name).replace(/&amp;/g, "&"))}</strong></td><td>${esc(x.address ?? "")}</td>
       <td><a href="${fdaProfile(x.fei)}" target="_blank" rel="noopener">${esc(x.fei)} ↗</a></td><td>${esc(x.inspections ?? "")}</td>
-      <td>${canEdit() ? `<button data-use-fei="${esc(x.fei)}" data-fei-name="${esc(x.name)}">Use this FEI</button>` : ""}</td></tr>`).join("")}</tbody></table>
+      <td>${isAdmin() ? `<button data-use-fei="${esc(x.fei)}" data-fei-name="${esc(x.name)}">Use this FEI</button>` : `<span class="muted small">An admin needs to confirm this.</span>`}</td></tr>`).join("")}</tbody></table>
     <p class="muted small">Found ${s.fei_candidates_at ? fmtDate(s.fei_candidates_at) : ""} by searching FDA's inspection records by name. A match is a suggestion, not proof.</p></div>`;
 }
 
@@ -2563,7 +2573,7 @@ document.addEventListener("click", (e) => {
 }, true);
 
 function openAddSupplier(prefill = {}) {
-  if (!canEdit()) { toast("Ask an admin for Editor access to add suppliers.", 5000); return; }
+  if (!canEdit()) { toast("Ask an admin for Employee access to add suppliers.", 5000); return; }
   $(".sn-modal")?.remove(); // a new request replaces any pop-up still open
   const act = activeCompanies();
   const back = document.activeElement;
@@ -2912,7 +2922,7 @@ async function paintImportEntries(box, s, pick) {
       ${cands.map((c) => `<tr><td data-l="Name at FDA">${esc(c.fda_name ?? "")}</td><td data-l="FEI" class="nowrap"><a href="${fdaProfile(c.fei_number)}" target="_blank" rel="noopener">${esc(c.fei_number)} ↗</a></td>
         <td data-l="Address">${esc([c.fda_address, c.fda_city, c.country].filter(Boolean).join(", "))}</td>
         <td data-l="Shipment lines" class="nowrap">${c.line_count}${c.first_arrival ? `<div class="muted small">${fmtDate(c.first_arrival)} – ${fmtDate(c.last_arrival)}</div>` : ""}</td>
-        <td class="nowrap">${canEdit() ? `<button data-iec="${esc(c.fei_number)}" data-ok="1" class="primary">Yes, it's them</button> <button data-iec="${esc(c.fei_number)}" data-ok="0">Not them</button>` : ""}</td></tr>`).join("")}
+        <td class="nowrap">${isAdmin() ? `<button data-iec="${esc(c.fei_number)}" data-ok="1" class="primary">Yes, it's them</button> <button data-iec="${esc(c.fei_number)}" data-ok="0">Not them</button>` : `<span class="muted small">An admin needs to confirm this.</span>`}</td></tr>`).join("")}
       </tbody></table></div></div>` : "";
     box.innerHTML = `${candCard}<div class="card" id="ie-card"><div class="card-head"><h2>Import history <span class="muted small">FDA entry records</span></h2></div>
       <p class="help">Every shipment line FDA reviewed for this supplier's FEIs since October 2021, from FDA's monthly shipment files. That includes all importers, not only VICS. ${esc(coverage)} New months appear a few days after each month ends.</p>
@@ -4448,7 +4458,7 @@ async function adminEmail() {
   if (myRole !== "admin") { view.innerHTML = `<div class="card">${empty("Admins only", "")}</div>`; return; }
   const [{ data: cfg }, { data: log }] = await Promise.all([sb.from("email_settings").select("*").eq("id", 1).maybeSingle(), sb.from("email_log").select("*").order("created_at", { ascending: false }).limit(25)]);
   const c = cfg ?? {};
-  const roleBoxes = (name, sel) => Object.keys(ROLES).map((r) => `<label class="check"><input type="checkbox" name="${name}" value="${r}" ${(sel ?? []).includes(r) ? "checked" : ""}> ${esc(r[0].toUpperCase() + r.slice(1))}s</label>`).join("");
+  const roleBoxes = (name, sel) => Object.keys(ROLES).map((r) => `<label class="check"><input type="checkbox" name="${name}" value="${r}" ${(sel ?? []).includes(r) ? "checked" : ""}> ${esc(ROLE_NAME[r] ?? r)}s</label>`).join("");
   view.innerHTML = `<div class="ws-head"><div><h1>Email notifications</h1><p class="help">Event alerts go out when the FDA monitor records a new finding. Summaries go out on a schedule. Sent through Resend; the API key is a Supabase secret, never stored in the app.</p></div></div>
     <form id="em-form" class="card form-grid">
       <fieldset class="wide"><legend>Event alerts (new FDA findings, recalls, warning letters, import alerts)</legend>
@@ -4739,7 +4749,7 @@ async function archiveSupplier(sid) {
   // ---- finger / mouse drag ----
   let S = null;
   box.addEventListener("pointerdown", (e) => {
-    const a = e.target.closest(".sm-sup"); if (!a || !canEdit() || e.button !== 0 || rowOf(a)?.classList.contains("open")) return;
+    const a = e.target.closest(".sm-sup"); if (!a || !isAdmin() || e.button !== 0 || rowOf(a)?.classList.contains("open")) return;
     S = { a, x: e.clientX, y: e.clientY, d: 0, on: false, id: e.pointerId, t: e.timeStamp, v: 0 };
   });
   box.addEventListener("pointermove", (e) => {
@@ -4772,7 +4782,7 @@ async function archiveSupplier(sid) {
   let W = null;
   box.addEventListener("wheel", (e) => {
     const a = e.target.closest(".sm-sup");
-    if (!a || !canEdit() || Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
+    if (!a || !isAdmin() || Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
     e.preventDefault();
     if (Date.now() < cool || (!W && rowOf(a).classList.contains("open"))) return;
     if (W && W.a !== a) return;
@@ -4793,11 +4803,11 @@ async function archivedPage() {
   const list = [...D.archived.suppliers].sort((a, b) => String(b.archived_at).localeCompare(String(a.archived_at)));
   view.innerHTML = `<div class="ws-head"><div><h1>Archived</h1></div></div>
     <section class="card">${list.length ? `<ul class="rp-sups ar-list">${list.map((s) => `<li><div class="ar-row">${avatar(s.name)}<span class="rp-name"><strong>${esc(s.name)}</strong><span class="muted small">${esc([s.country, `Archived ${fmtDate(s.archived_at)}`, s.archived_by ? `by ${s.archived_by.split("@")[0]}` : ""].filter(Boolean).join(" · "))}</span></span>
-        <a class="btn" href="#/suppliers/${s.id}">Open</a>${canEdit() ? `<button class="primary" data-restore="${esc(s.id)}">Restore</button><button class="btn ar-del" data-hide="${esc(s.id)}">Delete</button>` : ""}</div></li>`).join("")}</ul>`
-      : empty("Nothing archived", "Swipe a supplier to the left in the left panel to archive it.")}</section>
-    ${list.length > 1 && canEdit() ? `<p class="ar-foot"><button class="btn ar-del" id="ar-hide-all">Delete all ${list.length} archived</button></p>` : ""}
-    ${D.hidden.length && canEdit() ? `<details class="card ar-hidden"><summary>Deleted (${D.hidden.length}) · nothing is erased, bring any back</summary><ul class="rp-sups ar-list">${D.hidden.map((s) => `<li><div class="ar-row">${avatar(s.name)}<span class="rp-name"><strong>${esc(s.name)}</strong><span class="muted small">${esc([s.country, `Deleted ${fmtDate(s.hidden_at)}`, s.hidden_by ? `by ${s.hidden_by.split("@")[0]}` : ""].filter(Boolean).join(" · "))}</span></span>
-        <button class="btn" data-unhide="${esc(s.id)}">Bring back</button></div></li>`).join("")}</ul></details>` : ""}`;
+        <a class="btn" href="#/suppliers/${s.id}">Open</a>${isAdmin() ? `<button class="primary" data-restore="${esc(s.id)}">Restore</button><button class="btn ar-del" data-hide="${esc(s.id)}">Delete</button>` : ""}</div></li>`).join("")}</ul>`
+      : empty("Nothing archived", isAdmin() ? "Swipe a supplier to the left in the left panel to archive it." : "Archived suppliers will appear here. Only admins can archive.")}</section>
+    ${list.length > 1 && isAdmin() ? `<p class="ar-foot"><button class="btn ar-del" id="ar-hide-all">Delete all ${list.length} archived</button></p>` : ""}
+    ${D.hidden.length ? `<details class="card ar-hidden"><summary>Deleted (${D.hidden.length}) · nothing is erased${isAdmin() ? ", bring any back" : ", an admin can bring any back"}</summary><ul class="rp-sups ar-list">${D.hidden.map((s) => `<li><div class="ar-row">${avatar(s.name)}<span class="rp-name"><strong>${esc(s.name)}</strong><span class="muted small">${esc([s.country, `Deleted ${fmtDate(s.hidden_at)}`, s.hidden_by ? `by ${s.hidden_by.split("@")[0]}` : ""].filter(Boolean).join(" · "))}</span></span>
+        ${isAdmin() ? `<button class="btn" data-unhide="${esc(s.id)}">Bring back</button>` : ""}</div></li>`).join("")}</ul></details>` : ""}`;
   $$("[data-hide]").forEach((b) => b.addEventListener("click", async () => {
     const s = D.sup[b.dataset.hide];
     if (!(await askYes(`Delete ${s.name}? It disappears from the app. Nothing is erased: its documents, FSVP records and FDA history are kept, and you can bring it back any time.`))) return;
@@ -5080,7 +5090,7 @@ function taMark(name, q) {
 // 1) Left panel search: an app supplier opens it; an FDA firm starts "Add a supplier" with its details filled in.
 supplierTypeahead($("#sm-filter"), {
   onLocal: (s) => { $("#sm-filter").value = ""; paintSupplierMenu(); go(`#/suppliers/${s.id}`); },
-  onFda: (f) => (canEdit() ? openAddSupplier({ fdaFirm: f }) : toast("Ask an admin for Editor access to add suppliers.", 5000)),
+  onFda: (f) => (canEdit() ? openAddSupplier({ fdaFirm: f }) : toast("Ask an admin for Employee access to add suppliers.", 5000)),
   addHref: (t) => `#/suppliers/new?name=${encodeURIComponent(t)}`,
 });
 // FDA data is the source of truth for a firm's identity: picking an FDA record fills name, FEI, country and address
@@ -5231,7 +5241,7 @@ const NAME_MATCH = " · matched by company name";
 const facNameMatch = (f) => String(f.fda_source ?? "").includes(NAME_MATCH);
 const facMatchNote = (f, full = false) => !facNameMatch(f) ? "" : full
   ? `<div class="fac-match-note" role="note"><strong>Check this match.</strong> This FEI was linked by company name in FDA's shipment records, so it's possible this facility isn't this supplier. Confirm with the supplier (or their FDA registration) before relying on it.
-      ${canEdit() ? `<button type="button" class="link" data-fac-okmatch="${esc(f.id)}">Yes, it's this supplier</button>` : ""}</div>`
+      ${isAdmin() ? `<button type="button" class="link" data-fac-okmatch="${esc(f.id)}">Yes, it's this supplier</button>` : ` <span class="muted small">An admin needs to confirm this.</span>`}</div>`
   : `<span class="rp-pill rp-warn" title="Linked by company name in FDA's shipment records. It's possible this isn't this supplier; open the facility to confirm.">Check match</span>`;
 
 function facilityTable(fs, D) {
@@ -5329,7 +5339,7 @@ document.addEventListener("click", (e) => {
 function openFacilityForm(D, s, f = null, prefill = null) {
   const slot = $("#fac-form-slot"); if (!slot) return;
   const locked = !!f?.fda_locked;
-  const ro = (k) => (locked && ["name", "city", "country", "address", "fei_number"].includes(k) ? `readonly class="fda-locked" aria-readonly="true"` : "");
+  const ro = (k) => (locked && ["name", "city", "country", "address", "fei_number"].includes(k) ? `readonly class="fda-locked" aria-readonly="true"` : k === "fei_number" && f && !isAdmin() ? `readonly aria-readonly="true" title="Only an admin can change a facility's FEI"` : "");
   slot.innerHTML = `<form class="card fac-form" id="fac-form" novalidate>
     <div class="fac-card-head"><h3>${f ? `Edit ${esc(f.name)}` : "Add a facility"}</h3><button type="button" class="sn-x" data-fac-cancel aria-label="Close">✕</button></div>
     ${f ? "" : `<p class="muted small">Type the plant's name or FEI to pull it from FDA records. Fields from FDA are locked.</p>`}
