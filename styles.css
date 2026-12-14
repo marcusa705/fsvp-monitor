@@ -1398,3 +1398,9 @@ button.tcard:hover { border-color: #9CA3AF; box-shadow: 0 1px 4px rgba(0,0,0,.08
 .disc-prods-items li.is-match > div:first-child { font-weight: 600; }
 .proto-bar { position: sticky; top: 0; z-index: 1000; background: #7c3aed; color: #fff; text-align: center; font-size: 13px; padding: 6px 12px; }
 .proto-bar a { color: #fff; text-decoration: underline; margin-left: 4px; }
+.feat-dd summary { cursor: pointer; white-space: nowrap; font-size: 13px; color: var(--accent, #2563eb); list-style: none; }
+.feat-dd summary::-webkit-details-marker { display: none; }
+.feat-list { margin-top: 6px; min-width: 230px; }
+.feat-list fieldset { border: 0; padding: 0; margin: 0 0 8px; }
+.feat-list legend { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted, #64748b); padding: 0; margin-bottom: 2px; }
+.feat-list label.check { display: flex; gap: 6px; align-items: center; font-size: 13px; padding: 2px 0; }
