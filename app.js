@@ -1602,10 +1602,10 @@ async function adminUsers() {
 
 const featureCount = (u) => { const all = FEATURES.flatMap(([, l]) => l); return `${all.filter(([k]) => featureOn(u, k)).length} of ${all.length} on`; };
 function featureBoxes(u) {
-  if (u.role === "admin") return `<span class="muted small">All features (admin)</span>`;
-  return `<details class="feat-dd"><summary><span data-feat-count>${featureCount(u)}</span> ▾</summary><div class="feat-list">${FEATURES.map(([g, list]) => `<fieldset><legend>${esc(g)}</legend>${list.map(([k, l]) =>
-    `<label class="check"><input type="checkbox" data-feat="${k}" data-feat-email="${esc(u.email)}" ${featureOn(u, k) ? "checked" : ""}> ${esc(l)}</label>`).join("")}</fieldset>`).join("")}
-    <p class="muted small">Ticked boxes start from their access level; change any box for this person.</p></div></details>`;
+  const admin = u.role === "admin";
+  return `<details class="feat-dd"><summary><span data-feat-count>${admin ? "All 12 on (admin)" : featureCount(u)}</span> ▾</summary><div class="feat-list">${FEATURES.map(([g, list]) => `<fieldset><legend>${esc(g)}</legend>${list.map(([k, l]) =>
+    `<label class="check"><input type="checkbox" ${admin ? "checked disabled" : `data-feat="${k}" data-feat-email="${esc(u.email)}" ${featureOn(u, k) ? "checked" : ""}`}> ${esc(l)}</label>`).join("")}</fieldset>`).join("")}
+    <p class="muted small">${admin ? "Admins always have every feature. To choose features for this person, set their access level to Employee or Viewer first." : "Ticked boxes start from their access level; change any box for this person."}</p></div></details>`;
 }
 
 // ---------- Admin: audit trail ----------
@@ -2199,7 +2199,7 @@ if (location.hostname !== LIVE_HOST && location.hostname !== "localhost") {
   document.body.prepend(bar);
   document.title = "Prototype · " + document.title;
 }
-const APP_VERSION = "2026.12.14-2";
+const APP_VERSION = "2026.12.14-3";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
