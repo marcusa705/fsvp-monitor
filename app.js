@@ -84,7 +84,8 @@ const FEATURES = [
   ["Admin pages", [["reports", "Reports"], ["health", "System health"], ["email", "Email notifications"], ["audit", "Audit trail"]]],
 ];
 const FEATURE_DEFAULT = { editor: ["discovery", "add_suppliers", "records", "import_history"], viewer: ["discovery", "import_history"] };
-const featureOn = (u, k) => u?.role === "admin" || (u?.features && k in u.features ? !!u.features[k] : (FEATURE_DEFAULT[u?.role] ?? []).includes(k));
+const featureDefault = (role, k) => role === "admin" || (FEATURE_DEFAULT[role] ?? []).includes(k);
+const featureOn = (u, k) => (u?.features && k in u.features ? !!u.features[k] : featureDefault(u?.role, k));
 let myStaff = null;
 const can = (k) => featureOn(myStaff ?? { role: myRole }, k);
 const canEdit = () => can("records") || can("add_suppliers");
@@ -1589,17 +1590,18 @@ async function adminUsers() {
     grid.innerHTML = featureGrid(u);
     $$("[data-feat]", grid).forEach((cb) => cb.addEventListener("change", async () => {
       const f = { ...(u.features ?? {}) }, k = cb.dataset.feat;
-      if (cb.checked === (FEATURE_DEFAULT[u.role] ?? []).includes(k)) delete f[k]; else f[k] = cb.checked;
+      if (cb.checked === featureDefault(u.role, k)) delete f[k]; else f[k] = cb.checked;
       cb.disabled = true;
       const { error } = await sb.from("staff").update({ features: f }).eq("email", u.email);
       cb.disabled = false;
       if (error) { cb.checked = !cb.checked; return toast("Couldn't save: " + error.message, 6000); }
       u.features = f;
+      if (u.email === me.email.toLowerCase() && myStaff) myStaff.features = f;
       const label = FEATURES.flatMap(([, l]) => l).find(([x]) => x === k)?.[1] ?? k;
       toast(`${label} ${cb.checked ? "turned on" : "turned off"} for ${u.full_name ?? u.email}.`);
     }));
   };
-  if (who) { const firstNonAdmin = staff.find((u) => u.active && u.role !== "admin"); if (firstNonAdmin) who.value = firstNonAdmin.email; who.addEventListener("change", drawFeat); drawFeat(); }
+  if (who) { who.addEventListener("change", drawFeat); drawFeat(); }
   $$("[data-sc-email]").forEach((cb) => cb.addEventListener("change", async () => {
     await setStaffCompany(cb.dataset.scEmail, cb.dataset.scCo, cb.checked);
     toast(`${cb.checked ? "Added" : "Removed"} ${coName(cb.dataset.scCo)} for ${cb.dataset.scEmail}.`); route();
@@ -1607,10 +1609,9 @@ async function adminUsers() {
 }
 
 function featureGrid(u) {
-  const admin = u.role === "admin";
   return `<div class="feat-grid">${FEATURES.map(([g, list]) => `<fieldset><legend>${esc(g)}</legend>${list.map(([k, l]) =>
-    `<label class="check"><input type="checkbox" ${admin ? "checked disabled" : `data-feat="${k}" ${featureOn(u, k) ? "checked" : ""}`}> ${esc(l)}</label>`).join("")}</fieldset>`).join("")}</div>
-    <p class="muted small">${admin ? "Admins always have every feature. To choose features for this person, set their access level to Employee or Viewer above." : "Their access level ticks a starting set; any box you change saves right away and applies to this person only."}</p>`;
+    `<label class="check"><input type="checkbox" data-feat="${k}" ${featureOn(u, k) ? "checked" : ""}> ${esc(l)}</label>`).join("")}</fieldset>`).join("")}</div>
+    <p class="muted small">Their access level ticks a starting set (admins start with everything); any box you change saves right away and applies to this person only. Managing users stays with admins.</p>`;
 }
 
 // ---------- Admin: audit trail ----------
@@ -2204,7 +2205,7 @@ if (location.hostname !== LIVE_HOST && location.hostname !== "localhost") {
   document.body.prepend(bar);
   document.title = "Prototype · " + document.title;
 }
-const APP_VERSION = "2026.12.14-6";
+const APP_VERSION = "2026.12.14-7";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
