@@ -882,6 +882,7 @@ async function supplierWorkspace(id, tab) {
           <label>Hazard the customer controls<input name="hazards" value="${esc(assur.find((a) => a.id === aFocus)?.hazards ?? "")}"></label>
           <label>Received on<input type="date" name="assurance_received_on" value="${today()}"></label>
           <label>Valid until (default 1 year)<input type="date" name="valid_until"></label>
+          <label class="check wide"><input type="checkbox" name="signed" value="true"> Both parties signed the written assurance (needed for 1.507)</label>
           <label class="wide">Disclosure statement we give them<textarea name="disclosure_statement">${esc(assur.find((a) => a.id === aFocus)?.disclosure_statement ?? "")}</textarea></label>
           <div class="wide"><button class="primary" type="submit">${aFocus ? "Save renewal" : "Add assurance"}</button> <span class="muted small">Upload the signed letter under Documents & Translations.</span></div>
         </form></div>` : ""}`;
@@ -908,7 +909,8 @@ async function supplierWorkspace(id, tab) {
       $("#as-form")?.addEventListener("submit", async (e) => {
         e.preventDefault();
         const d = formData(e.target);
-        d.valid_until ||= addYears(1, d.assurance_received_on || today()); // "default 1 year", as the label says
+        d.valid_until ||= addYears(1, d.assurance_received_on || today());
+        d.signed = !!e.target.signed?.checked; // "default 1 year", as the label says
         await q(sb.from("customer_assurances").insert({ ...d, supplier_id: id }));
         done("Assurance saved.");
       });
@@ -2023,8 +2025,8 @@ function readiness(D, sid, itemId, arrival) {
     if (s.supplier_type === "unknown") add("warn", "Not confirmed whether the supplier makes the food", "Traders must name the manufacturer.", "Confirm manufacturer or trader", [`#/suppliers/${sid}/overview`, "Confirm"]);
     const curDoc = (type) => D.docs.some((d) => d.supplier_id === sid && d.doc_type === type && d.doc_status === "current" && !["rejected", "pending_review"].includes(d.review_status) && (!d.expires_on || okThrough(d.expires_on)));
     if (link.fsvp_pathway === "customer_control") {
-      const ok = D.assur.some((a) => a.supplier_id === sid && (!a.food_id || a.food_id === link.id) && a.valid_until && okThrough(a.valid_until));
-      if (!ok) add("fail", "No current customer assurance (1.507)", "Your customer's written assurance must be current through arrival.", "Customer's annual written assurance", [`#/suppliers/${sid}/items`, "Add assurance"]);
+      const ok = D.assur.some((a) => a.supplier_id === sid && (!a.food_id || a.food_id === link.id) && a.signed && a.valid_until && okThrough(a.valid_until));
+      if (!ok) add("fail", "No current customer assurance (1.507)", "Your customer's signed written assurance must be current through arrival.", "Customer's annual written assurance", [`#/suppliers/${sid}/items`, "Add assurance"]);
       else add("pass", "Customer assurance current (1.507)", "");
     }
     if (link.fsvp_pathway === "small_supplier" && !curDoc("Small-supplier assurance (every 2 years)")) add("fail", "No current small-supplier assurance (1.512)", "Required every 2 years.", "Supplier's written assurance", [`#/suppliers/${sid}/documents`, "Upload"], { doc_type: "Small-supplier assurance (every 2 years)", what: "your signed written assurance that you qualify as a small supplier and comply with FDA requirements" });
@@ -2192,7 +2194,7 @@ async function requestFromSupplier(D, s, it, link, rq) {
 async function reviewUpload(id, accept) {
   const note = accept ? "" : await askText("Why are you rejecting it? (kept with the record)");
   if (note === null) return;
-  await q(sb.from("supplier_documents").update({ review_status: accept ? "accepted" : "rejected", reviewed_by: me.email, reviewed_at: new Date().toISOString(), ...(accept ? {} : { doc_status: "archived" }) }).eq("id", id));
+  await q(sb.from("supplier_documents").update({ review_status: accept ? "accepted" : "rejected", reviewed_by: me.email, reviewed_at: new Date().toISOString(), ...(accept ? {} : { doc_status: "archived", review_note: note.trim() || null }) }).eq("id", id));
   toast(accept ? "Accepted. It now counts toward compliance." : "Rejected and archived (kept on record)."); route();
 }
 // ---------- System health (server checks every 2 hours) + quiet in-app refresh ----------
@@ -2246,7 +2248,7 @@ if (location.hostname !== LIVE_HOST && location.hostname !== "localhost") {
   document.body.prepend(bar);
   document.title = "Prototype · " + document.title;
 }
-const APP_VERSION = "2026.12.16-1";
+const APP_VERSION = "2026.12.16-2";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
@@ -3363,7 +3365,7 @@ function docFacts(D, l, d) {
     ["Expires", d.expires_on ? `${fmtDate(d.expires_on)} ${expN < 0 ? badge("critical", "Expired") : expN <= 30 ? badge("warning", `in ${expN}d`) : badge("ok", "Current")}` : "No expiry"],
     ["Language", `${esc(d.language ?? "")} ${d.has_english_translation ? badge("ok", d.language === "English" ? "English" : "English translation on file") : badge("warning", "Needs English translation")}${tr ? `<div class="muted small">Translation: ${esc(fname(tr))}</div>` : ""}`],
     ["Keep until", fmtDate(d.retain_until ?? addYears(2, d.expires_on ?? d.uploaded_at))],
-    ["QI review", d.review_status === "pending_review" ? badge("warning", "Awaiting QI review") : d.review_status === "rejected" ? badge("critical", "Rejected") : d.reviewed_by ? badge("ok", `Reviewed by ${d.reviewed_by}`) : badge("muted", "Accepted on upload")],
+    ["QI review", d.review_status === "pending_review" ? badge("warning", "Awaiting QI review") : d.review_status === "rejected" ? badge("critical", "Rejected") + (d.review_note ? ` <span class="muted small">${esc(d.review_note)}</span>` : "") : d.reviewed_by ? badge("ok", `Reviewed by ${d.reviewed_by}`) : badge("muted", "Accepted on upload")],
   ];
   return `${qiLanguageWarning(D, l, d)}<table class="compact facts"><tbody>${rows.map(([k, v]) => `<tr><th>${k}</th><td>${v}</td></tr>`).join("")}</tbody></table>
     ${d.language && d.language !== "English" && canEdit() ? `<label class="small">English translation status<select data-tbasis="${esc(d.id)}">${opts([["", "— choose —"], ["attached", "Translation attached"], ["qi_fluent", "QI fluent in " + d.language + " (translate on FDA request)"], ["needed", "Translation needed"]], d.translation_basis ?? (d.has_english_translation ? "attached" : "needed"))}</select></label>` : ""}
