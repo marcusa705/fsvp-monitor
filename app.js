@@ -46,8 +46,11 @@ const SUP_TABS = [["overview", "Overview & Risk"], ["items", "Linked SKUs & Item
 let me = null, myRole = "viewer";
 
 // ---------- helpers ----------
+// Only plain web links from FDA data become clickable (no javascript: or other schemes).
+const httpUrl = (u) => /^https?:\/\//i.test(String(u ?? ""));
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const today = () => new Date().toISOString().slice(0, 10);
+// Local calendar date (not UTC: after ~7 pm Eastern the UTC date is already tomorrow).
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 const addDays = (n, from = today()) => { const d = new Date(from + "T12:00:00"); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
 const addYears = (n, from = today()) => { const d = new Date(String(from).slice(0, 10) + "T12:00:00"); d.setFullYear(d.getFullYear() + n); return d.toISOString().slice(0, 10); };
 const fmtDate = (d) => d ? new Date(String(d).length === 10 ? d + "T12:00:00" : d).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" }) : "—";
@@ -67,7 +70,10 @@ const dueBadge = (d) => {
 const fdaProfile = (fei) => `https://datadashboard.fda.gov/oii/firmprofile.htm?FEIs=${encodeURIComponent(fei)}`;
 const go = (hash) => { location.hash = hash; };
 const qs = () => new URLSearchParams(location.hash.split("?")[1] ?? "");
-function toast(msg, ms = 3500) { const t = $("#toast"); t.textContent = msg; t.classList.remove("hidden"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.add("hidden"), ms); }
+let STATUS_NOTE = 0; // when setSupplierStatus last showed "ask an admin" (see below)
+function toast(msg, ms = 3500) {
+  // Don't cover the "ask an admin to change the status" note with a routine success message right after it.
+  if (Date.now() - STATUS_NOTE < 1500 && ms <= 5000) return; const t = $("#toast"); t.textContent = msg; t.classList.remove("hidden"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.add("hidden"), ms); }
 // A slow or dropped connection (database busy, network blip) is retried by the page loader before anyone sees it.
 const transientErr = (e) => e?.code === "57014" || /statement timeout|timed out|Failed to fetch|NetworkError|Load failed|\b50[234]\b/i.test(String(e?.message ?? e ?? ""));
 async function q(promise) { const { data, error } = await promise; if (error) { if (!transientErr(error)) toast("Error: " + error.message, 7000); throw error; } return data; }
@@ -94,9 +100,11 @@ const canEdit = () => can("records") || can("add_suppliers");
 const isAdmin = () => myRole === "admin";
 // Supplier FSVP status is admins only. When an editor's action would change it (signing an evaluation, a hold), their
 // record is still saved and they're told an admin needs to update the status.
+// Returns true when the status was changed, false when an admin still needs to do it (callers keep that message on screen).
 async function setSupplierStatus(id, status) {
-  if (!can("fsvp_status")) { toast(`Saved. Only an admin can change the supplier's status, so ask an admin to set it to "${STATUS_LABEL[status] ?? status}".`, 8000); return; }
+  if (!can("fsvp_status")) { STATUS_NOTE = Date.now(); toast(`Saved. Only an admin can change the supplier's status, so ask an admin to set it to "${STATUS_LABEL[status] ?? status}".`, 8000); return false; }
   await q(sb.from("suppliers").update({ fsvp_status: status }).eq("id", id));
+  return true;
 }
 // Round initials badge (supplier "profile picture"); color picked from the name so it stays the same.
 const AV_COLORS = ["#2563EB", "#7C3AED", "#DB2777", "#EA580C", "#059669", "#0891B2", "#4F46E5", "#B45309"];
@@ -104,7 +112,11 @@ const avatar = (name = "") => { const w = String(name).replace(/[^A-Za-z0-9 ]/g,
 const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
 // ---------- data: small dataset, load what a page needs in one go ----------
+// A page load that finishes after the user has already moved to another page must not paint over it.
+let ROUTE_SEQ = 0;
+const superseded = (seq) => { if (seq !== ROUTE_SEQ) throw Object.assign(new Error("Page changed"), { superseded: true }); };
 async function loadAll() {
+  const seq = ROUTE_SEQ;
   const t = (name, order, asc = true) => q(sb.from(name).select("*").order(order, { ascending: asc }));
   let [suppliers, items, links, hazards, evals, verifs, cas, assur, docs, events, alerts, qis, due] = await Promise.all([
     t("suppliers", "name"), t("items", "code"), t("supplier_foods", "name"), t("hazard_analyses", "analysis_date", false),
@@ -114,6 +126,7 @@ async function loadAll() {
   ]);
   // Facilities (plants) per supplier, Dec 1. A missing table or a failed load just means "no facilities" here.
   const facilities = await sb.from("supplier_facilities").select("*").order("name").then((r) => (r.error ? [] : r.data ?? []), () => []);
+  superseded(seq);
   MENU_SUPS = suppliers.filter((x) => x.fsvp_status !== "not_required" && !x.archived_at); MENU_ARCH = suppliers.filter((x) => x.fsvp_status !== "not_required" && x.archived_at && !x.hidden_at); MENU_HIDDEN = suppliers.filter((x) => x.hidden_at); MENU_EVENTS = events; MENU_LINKS = links; MENU_FACS = facilities.filter((f) => !f.archived_at); // keeps the left-menu list, its score dots and "linked to FDA" current (facilities too, Dec 8)
   const D = filterToCompany({ suppliers, items, links, hazards, evals, verifs, cas, assur, docs, events, alerts, qis, due });
   // Voided records (entered in error, duplicates…) are kept forever but hidden from working views.
@@ -373,6 +386,7 @@ function route() {
   paintSupplierMenu();
   if (!supplierContext()) { $("#submenu").innerHTML = ""; delete $("#submenu").dataset.sid; }
   document.body.classList.remove("menu-open"); $("#menu-toggle").setAttribute("aria-expanded", "false");
+  ROUTE_SEQ++;
   view.innerHTML = `<p class="muted">Loading…</p>`;
   window.scrollTo(0, 0);
   const pages = {
@@ -399,6 +413,7 @@ function route() {
   // Up to 2 quiet retries (after 1.5 s, then 4 s) when the database or network is briefly slow.
   const startHash = location.hash;
   const run = (tries) => (pages[page] ?? homePage)().then(() => { wireAlertDone(); refreshCount(); }).catch(async (e) => {
+    if (e?.superseded) return; // the user already went to another page
     if (tries < 2 && transientErr(e) && location.hash === startHash) { await new Promise((r) => setTimeout(r, tries ? 4000 : 1500)); if (location.hash === startHash) return run(tries + 1); return; }
     console.error(e);
     if (location.hash !== startHash) return;
@@ -791,7 +806,7 @@ async function supplierWorkspace(id, tab) {
         ${ev.length ? ev.map((e) => `<div class="event ${["compliance_action", "warning_letter", "import_refusal"].includes(e.source) || /OAI|^Class I$/.test(e.classification ?? "") ? "critical" : /VAI|Class II/.test(e.classification ?? "") || e.source === "citation" ? "warning" : ""} ${P.get("event") === e.id ? "focus" : ""}" id="ev-${esc(e.id)}">
           <strong>${esc(EV_LABEL[e.source] ?? e.source.replace(/_/g, " "))}</strong> ${e.classification ? badge("muted", clsLabel(e.classification)) : ""} <span class="muted">${fmtDate(e.event_date)} · FDA ID ${esc(e.external_id)}</span>
           <div>${esc(e.summary)}</div>
-          <div class="actions">${e.url ? `<a href="${esc(e.url)}" target="_blank" rel="noopener">View at FDA ↗</a>` : ""}</div>
+          <div class="actions">${httpUrl(e.url) ? `<a href="${esc(e.url)}" target="_blank" rel="noopener">View at FDA ↗</a>` : ""}</div>
           ${e.needs_match_review ? `<div class="match"><span>Matched by company name. <strong>Is this really this supplier?</strong></span>${can("confirm_fei") ? `<button data-match="${esc(e.id)}" data-ok="1">Yes, it's them</button><button data-match="${esc(e.id)}" data-ok="0">No, different company</button>` : `<span class="muted small">An admin needs to confirm this.</span>`}</div>` : ""}
         </div>`).join("") : empty("No FDA records found", "Nothing on file at FDA for this supplier so far.")}
       </details>`;
@@ -892,7 +907,9 @@ async function supplierWorkspace(id, tab) {
       }
       $("#as-form")?.addEventListener("submit", async (e) => {
         e.preventDefault();
-        await q(sb.from("customer_assurances").insert({ ...formData(e.target), supplier_id: id }));
+        const d = formData(e.target);
+        d.valid_until ||= addYears(1, d.assurance_received_on || today()); // "default 1 year", as the label says
+        await q(sb.from("customer_assurances").insert({ ...d, supplier_id: id }));
         done("Assurance saved.");
       });
       if (aFocus) $("#assurances")?.scrollIntoView();
@@ -1421,12 +1438,14 @@ async function capaNew() {
     if (hold === "lots" && !d.affected_lots) return toast("List the lots to hold.");
     const lotList = (d.affected_lots ?? "").split(/[,;\n]+/).map((x) => x.trim()).filter(Boolean);
     const [ca] = await q(sb.from("corrective_actions").insert({ ...d, source_type: TRIGGER_SOURCE[d.trigger_ref] ?? "other", hold_placed: hold === "lots" ? "item" : hold, status: d.containment ? "in_progress" : "open" }).select());
-    if (hold === "supplier") await setSupplierStatus(d.supplier_id, "hold");
+    let held = hold !== "none";
+    // Not an admin: the supplier isn't actually on hold yet, so don't record one (the admin note stays on screen).
+    if (hold === "supplier" && !(await setSupplierStatus(d.supplier_id, "hold"))) { held = false; await q(sb.from("corrective_actions").update({ hold_placed: "none" }).eq("id", ca.id)); }
     if (hold === "item" && D.link[d.food_id]?.link_status !== "on_hold") await q(sb.from("supplier_foods").update({ link_status: "on_hold", hold_reason: "CAPA: " + d.issue.slice(0, 80), hold_scope: "pair" }).eq("id", d.food_id));
     if (hold === "lots") for (const lot of lotList) await q(sb.from("lot_holds").insert({ supplier_id: d.supplier_id, food_id: d.food_id, lot_number: lot, reason: d.issue.slice(0, 200), capa_id: ca.id }));
     if (P.get("coa")) await q(sb.from("coa_results").update({ capa_id: ca.id }).eq("id", P.get("coa")));
     if (d.alert_id) await q(sb.from("alerts").update({ status: "acknowledged", acknowledged_by: me.email, acknowledged_at: new Date().toISOString() }).eq("id", d.alert_id).eq("status", "open"));
-    toast(hold === "none" ? "CAPA opened." : "CAPA opened and hold placed."); go(`#/capas/${ca.id}`);
+    toast(held ? "CAPA opened and hold placed." : "CAPA opened."); go(`#/capas/${ca.id}`);
   });
 }
 
@@ -1462,8 +1481,8 @@ async function capaDetail(id) {
     ${!closed ? `<div class="card"><h2>5 · QI effectiveness sign-off</h2>
       ${AM_QI ? `<form id="capa-approve" class="form-grid">
         <label>Did the fix work?<select name="effectiveness_verified" required>${opts([["true", "Yes — effective"], ["false", "No — keep working"]])}</select></label>
-        ${c.hold_placed === "supplier" ? `<label>Then set the supplier to<select name="lift">${opts([["", "Keep On Hold"], ["approved", "Approved"], ["conditional", "Conditional"], ["watch", "Watch"]])}</select></label>` : ""}
-        ${c.food_id && D.link[c.food_id]?.link_status === "on_hold" ? `<label>Then set the item to<select name="lift">${opts([["", "Keep On Hold"], ["approved", "Approved"], ["conditional", "Conditional"]])}</select></label>` : ""}
+        ${c.hold_placed === "supplier" ? `<label>Then set the supplier to<select name="lift_supplier">${opts([["", "Keep On Hold"], ["approved", "Approved"], ["conditional", "Conditional"], ["watch", "Watch"]])}</select></label>` : ""}
+        ${c.food_id && D.link[c.food_id]?.link_status === "on_hold" ? `<label>Then set the item to<select name="lift_item">${opts([["", "Keep On Hold"], ["approved", "Approved"], ["conditional", "Conditional"]])}</select></label>` : ""}
         ${lots.some((x) => x.status === "on_hold") ? `<label class="check wide"><input type="checkbox" name="release_lots" checked> Release the held lots</label>` : ""}
         <label class="wide">Sign-off notes<textarea name="notes"></textarea></label>
         <div class="wide"><button class="primary" type="submit">Sign off as Qualified Individual</button></div></form>`
@@ -1471,7 +1490,7 @@ async function capaDetail(id) {
     ${closed ? `<div class="card"><h2>Closed</h2><p>Signed off ${fmtDateTime(c.approved_at)} by ${esc(D.qi[c.approver_qi]?.full_name ?? c.approved_by ?? "")}. Fix effective: <strong>${c.effectiveness_verified ? "Yes" : "No"}</strong>.</p></div>` : ""}`;
   $$("[data-hold]").forEach((b) => b.addEventListener("click", async () => {
     const h = b.dataset.hold;
-    if (h === "supplier") await setSupplierStatus(c.supplier_id, "hold");
+    if (h === "supplier" && !(await setSupplierStatus(c.supplier_id, "hold"))) return; // admin note stays on screen; nothing recorded
     if (h === "item") await q(sb.from("supplier_foods").update({ link_status: "on_hold", hold_reason: "CAPA: " + c.issue.slice(0, 80), hold_scope: "pair" }).eq("id", c.food_id));
     if (h !== "none") await q(sb.from("corrective_actions").update({ hold_placed: h }).eq("id", id));
     toast(h === "none" ? "No hold placed." : "Hold placed."); go(`#/capas/${id}`);
@@ -1493,11 +1512,12 @@ async function capaDetail(id) {
     await q(sb.from("corrective_actions").update(patch).eq("id", id));
     if (ok) {
       if (e.target.release_lots?.checked) for (const x of lots.filter((x) => x.status === "on_hold")) await q(sb.from("lot_holds").update({ status: "released" }).eq("id", x.id));
-      if (d.lift && c.hold_placed === "supplier") await setSupplierStatus(c.supplier_id, d.lift);
-      else if (d.lift && c.food_id) {
+      // The supplier and item choices are separate selects; apply each one on its own.
+      if (d.lift_supplier && c.hold_placed === "supplier") await setSupplierStatus(c.supplier_id, d.lift_supplier);
+      if (d.lift_item && c.food_id) {
         const l = D.link[c.food_id];
         if (l?.hold_scope === "facility") await q(sb.rpc("release_facility_hold", { p_supplier: c.supplier_id }));
-        else await q(sb.from("supplier_foods").update({ link_status: d.lift, hold_reason: null, hold_scope: null, status_before_hold: null }).eq("id", c.food_id));
+        else await q(sb.from("supplier_foods").update({ link_status: d.lift_item, hold_reason: null, hold_scope: null, status_before_hold: null }).eq("id", c.food_id));
       }
     }
     toast(ok ? "Signed off and closed." : "Kept open for more work."); route();
@@ -1622,8 +1642,9 @@ async function adminAudit() {
   let query = sb.from("audit_trail_events").select("*").order("at", { ascending: false }).limit(300);
   if (P.get("table")) query = query.eq("table_name", P.get("table"));
   if (P.get("actor")) query = query.eq("actor", P.get("actor"));
-  if (P.get("from")) query = query.gte("at", P.get("from"));
-  if (P.get("to")) query = query.lte("at", P.get("to") + "T23:59:59");
+  // Day boundaries in the viewer's own time zone (the database stores UTC).
+  if (P.get("from")) query = query.gte("at", new Date(P.get("from") + "T00:00:00").toISOString());
+  if (P.get("to")) query = query.lt("at", new Date(addDays(1, P.get("to")) + "T00:00:00").toISOString());
   const rows = await q(query);
   const skip = new Set(["updated_at", "created_at"]);
   const changes = (r) => {
@@ -1971,6 +1992,9 @@ function readiness(D, sid, itemId, arrival) {
     if (!link.pathway_reason) add("warn", `${PATHWAY_SHORT[link.fsvp_pathway]}: basis not written down`, "Record the section and why it applies.", "Pathway section and reason", [`#/suppliers/${sid}/items`, "Record the basis"]);
     else add("pass", PATHWAY_SHORT[link.fsvp_pathway], `${link.pathway_section ? link.pathway_section + " — " : ""}${link.pathway_reason}${link.fsvp_pathway === "haccp" ? ". Follow your HACCP importer file for this food." : ""}`);
     if (!s.fei_number && !link.manufacturer_fei) add("warn", "No FDA FEI number", "FDA findings can't be checked for this facility.", "The facility's FEI number", [`#/suppliers/${sid}/overview`, "Enter FEI"]);
+    // A hold still blocks buying, whatever the pathway.
+    if (s.fsvp_status === "hold") add("fail", "Supplier is On Hold", "Do not buy from this supplier until the hold is lifted.", "Close the CAPA and lift the hold", [`#/suppliers/${sid}/capas`, "View CAPAs"]);
+    if (link.link_status === "on_hold") add("fail", "This SKU is On Hold for this supplier", link.hold_reason ?? "", "Close the CAPA and lift the item hold", [`#/suppliers/${sid}/capas`, "View CAPAs"]);
     const light = C.some((c) => c.status === "fail") ? "red" : C.some((c) => c.status === "warn") ? "amber" : "green";
     return { light, checks: C, link };
   }
@@ -1997,7 +2021,7 @@ function readiness(D, sid, itemId, arrival) {
     else add("pass", `Pathway: ${PATHWAY_SHORT[link.fsvp_pathway]}`, link.pathway_reason ?? "");
     if (s.supplier_type === "trader" && !link.manufacturer_name) add("warn", "Manufacturer not identified", `${s.name} is a trader; FSVP covers the plant that makes ${it.code}.`, "The manufacturer's name, country and FEI", [`#/suppliers/${sid}/items`, "Add manufacturer"]);
     if (s.supplier_type === "unknown") add("warn", "Not confirmed whether the supplier makes the food", "Traders must name the manufacturer.", "Confirm manufacturer or trader", [`#/suppliers/${sid}/overview`, "Confirm"]);
-    const curDoc = (type) => D.docs.some((d) => d.supplier_id === sid && d.doc_type === type && d.doc_status === "current" && d.review_status !== "rejected" && (!d.expires_on || okThrough(d.expires_on)));
+    const curDoc = (type) => D.docs.some((d) => d.supplier_id === sid && d.doc_type === type && d.doc_status === "current" && !["rejected", "pending_review"].includes(d.review_status) && (!d.expires_on || okThrough(d.expires_on)));
     if (link.fsvp_pathway === "customer_control") {
       const ok = D.assur.some((a) => a.supplier_id === sid && (!a.food_id || a.food_id === link.id) && a.valid_until && okThrough(a.valid_until));
       if (!ok) add("fail", "No current customer assurance (1.507)", "Your customer's written assurance must be current through arrival.", "Customer's annual written assurance", [`#/suppliers/${sid}/items`, "Add assurance"]);
@@ -2013,14 +2037,15 @@ function readiness(D, sid, itemId, arrival) {
   }
 
   // 3. Hazard analysis for this exact SKU
-  const has = D.hazards.filter((h) => h.item_id === itemId || (link && h.food_id === link.id));
+  // Same rule the database uses to approve a pairing: this pairing's HA, or an HA for this item from this supplier.
+  const has = D.hazards.filter((h) => (link && h.food_id === link.id) || (h.item_id === itemId && h.supplier_id === sid));
   if (!has.length) add("fail", "No hazard analysis for this SKU", `${it.code} (${ITEM_TYPE[it.item_type]}) has no hazard analysis.`, "A hazard analysis for this exact SKU / pack format", [`#/items/${itemId}?ha=new`, "Create HA"]);
   else if (!has.some((h) => h.reviewed_at)) add("fail", "Hazard analysis not signed off", "No qualified individual has reviewed it.", "QI review / sign-off of the hazard analysis", [`#/items/${itemId}`, "Review HA"]);
   else add("pass", "Hazard analysis signed off", `Reviewed ${by(has.find((h) => h.reviewed_at).reviewed_at)} for ${it.code}.`);
 
   // 4. Annual audit for high-risk items
   if (link?.sahcodha && !link.audit_alternative) {
-    const last = D.verifs.filter((v) => v.supplier_id === sid && v.status === "done" && v.activity_type === "onsite_audit" && (!v.food_id || v.food_id === link.id)).map((v) => v.activity_date).sort().pop();
+    const last = D.verifs.filter((v) => v.supplier_id === sid && v.status === "done" && v.result !== "fail" && v.activity_type === "onsite_audit" && (!v.food_id || v.food_id === link.id)).map((v) => v.activity_date).sort().pop();
     const validTo = last ? addYears(1, last) : null;
     if (!validTo || !okThrough(validTo)) add("fail", "Annual onsite audit not valid through arrival", last ? `Last audit ${by(last)} (valid to ${by(validTo)}).` : "No onsite audit on file for this high-risk SKU.", "A current onsite audit report", [`#/suppliers/${sid}/verification?link=${link.id}&type=onsite_audit`, "Log audit"], { doc_type: "Audit report", what: "a current food safety onsite audit report" });
     else add("pass", "Annual onsite audit current", `Valid to ${by(validTo)}.`);
@@ -2035,8 +2060,14 @@ function readiness(D, sid, itemId, arrival) {
     const lapsed = D.due.filter((d) => d.supplier_id === sid && d.kind === "verification_due" && d.due_on <= arrival && !pending.some((v) => v.id === d.ref_id))
       .filter((d) => { const v = D.verifs.find((x) => x.id === d.ref_id); return v && (!v.food_id || v.food_id === link.id); });
     lapsed.forEach((d) => add("fail", `${d.item} ${d.due_on < today() ? "(overdue)" : "before arrival"}`, `Due ${by(d.due_on)}.`, "Completed verification", [dueHash(d, D), "Log verification"]));
-    const failedOpen = D.verifs.filter((v) => v.supplier_id === sid && v.result === "fail" && (!v.food_id || v.food_id === link.id)).filter((v) => D.cas.some((c) => c.verification_id === v.id && c.status !== "closed"));
-    failedOpen.forEach((v) => add("fail", `Failed ${ACTIVITY[v.activity_type].toLowerCase()} not resolved`, `${by(v.activity_date)} — CAPA still open.`, "Close the CAPA (fix verified)", [`#/capas/${D.cas.find((c) => c.verification_id === v.id).id}`, "View CAPA"]));
+    // A failed verification stays unresolved until its CAPA is closed or a later check of the same kind passes.
+    const inScope = (v) => v.supplier_id === sid && (!v.food_id || v.food_id === link.id);
+    const failedOpen = D.verifs.filter((v) => inScope(v) && v.result === "fail"
+      && !D.cas.some((c) => c.verification_id === v.id && c.status === "closed")
+      && !D.verifs.some((w) => inScope(w) && w.activity_type === v.activity_type && w.status === "done" && w.result !== "fail" && (w.activity_date ?? "") > (v.activity_date ?? "")));
+    failedOpen.forEach((v) => { const ca = D.cas.find((c) => c.verification_id === v.id);
+      add("fail", `Failed ${(ACTIVITY[v.activity_type] ?? "verification").toLowerCase()} not resolved`, `${by(v.activity_date)}${ca ? " — CAPA still open." : " — no passing check since."}`,
+        ca ? "Close the CAPA (fix verified)" : "A passing re-check (or a closed CAPA)", ca ? [`#/capas/${ca.id}`, "View CAPA"] : [`#/suppliers/${sid}/verification?link=${link.id}&type=${v.activity_type}`, "Log re-check"]); });
     if (!pending.length && !lapsed.length && !failedOpen.length) add("pass", "Verification & lab tests up to date", "Nothing due before arrival.");
   }
 
@@ -2068,11 +2099,12 @@ const LIGHT = {
   red: ["Do not release", "Red light: fix the items below to turn this green.", "✕"],
 };
 
+const GL_SAVED = new Set(); // Green-Light presses already saved this session
 async function readinessPage() {
   const D = await loadAll();
   const P = qs();
   const sid = P.get("supplier") ?? "", itemId = P.get("item") ?? "", arrival = P.get("arrival") ?? addDays(30), po = P.get("po") ?? "";
-  const recent = await q(sb.from("shipment_checks").select("*").order("checked_at", { ascending: false }).limit(15));
+  const recent = (await q(sb.from("shipment_checks").select("*").order("checked_at", { ascending: false }).limit(40))).filter((r) => D.sup[r.supplier_id]).slice(0, 15);
   view.innerHTML = `${head("Shipment Green-Light", "Check a supplier + SKU before you release a purchase order or a container ships. You'll get a clear green, amber or red, and exactly what's needed to fix it.")}
     <form id="gl-form" class="card gl-form">
       <label>Supplier<select name="supplier" required>${opts([["", "— choose —"], ...D.suppliers.filter((s) => s.fsvp_status !== "not_required").map((s) => [s.id, s.name])], sid)}</select></label>
@@ -2097,8 +2129,17 @@ async function readinessPage() {
   const R = readiness(D, sid, itemId, arrival);
   const [title, sub, icon] = LIGHT[R.light];
   const fails = R.checks.filter((c) => c.status !== "pass");
-  const saved = (await q(sb.from("shipment_checks").insert({ supplier_id: sid, item_id: itemId, food_id: R.link?.id ?? null, arrival_date: arrival, po_number: po || null, result: R.light,
-    findings: R.checks.map((c) => ({ status: c.status, label: c.label, detail: c.detail, need: c.need })), checked_by: me.email.toLowerCase() }).select()))[0];
+  // Save a check record only when the user pressed "Check" (run=…), once per press. Re-opening a recent check, the
+  // 2-hour refresh and coming back to the tab just show the result again. A failed save never hides the result.
+  const runId = P.get("run");
+  let saved = null;
+  if (runId && !GL_SAVED.has(runId)) {
+    GL_SAVED.add(runId);
+    try {
+      saved = (await q(sb.from("shipment_checks").insert({ supplier_id: sid, item_id: itemId, food_id: R.link?.id ?? null, arrival_date: arrival, po_number: po || null, result: R.light,
+        findings: R.checks.map((c) => ({ status: c.status, label: c.label, detail: c.detail, need: c.need })), checked_by: me.email.toLowerCase() }).select()))[0];
+    } catch (e) { console.warn("Check not saved", e); }
+  }
   const s = D.sup[sid], it = D.item[itemId];
   $("#gl-out").innerHTML = `
     <div class="light light-${R.light}" role="status">
@@ -2109,9 +2150,9 @@ async function readinessPage() {
     </div>
     ${fails.length ? `<div class="card"><h2>To turn this green (${fails.length})</h2>${fails.map((c, i) => `<div class="need need-${c.status}">
       <div class="need-main"><span class="need-ico">${c.status === "fail" ? "✕" : "!"}</span><div><strong>${esc(c.label)}</strong><div class="muted">${esc(c.detail ?? "")}</div>${c.need ? `<div class="need-what"><strong>Needed:</strong> ${esc(c.need)}</div>` : ""}</div></div>
-      <div class="actions">${c.request ? `<button class="primary" data-req="${i}">Request from supplier</button>` : ""}${c.fix && (canEdit() || /vault|overview/.test(c.fix[0])) ? linkBtn(c.fix[0], c.fix[1], c.request ? "" : "primary") : ""}</div></div>`).join("")}</div>` : ""}
+      <div class="actions">${c.request && canEdit() ? `<button class="primary" data-req="${i}">Request from supplier</button>` : ""}${c.fix && (canEdit() || /vault|overview/.test(c.fix[0])) ? linkBtn(c.fix[0], c.fix[1], c.request ? "" : "primary") : ""}</div></div>`).join("")}</div>` : ""}
     <div class="card"><h2>All checks</h2><ul class="checks">${R.checks.map((c) => `<li class="${c.status === "pass" ? "ok" : "bad"}"><span>${c.status === "pass" ? "✓" : c.status === "warn" ? "!" : "✕"}</span><div><strong>${esc(c.label)}</strong> <span class="muted">${esc(c.detail ?? "")}</span></div></li>`).join("")}</ul>
-      <p class="muted small">Saved as check record ${esc(saved?.id?.slice(0, 8) ?? "")} at ${fmtDateTime(saved?.checked_at ?? new Date().toISOString())}.</p></div>`;
+      ${saved ? `<p class="muted small">Saved as check record ${esc(saved.id?.slice(0, 8) ?? "")} at ${fmtDateTime(saved.checked_at ?? new Date().toISOString())}.</p>` : ""}</div>`;
   $("#gl-copy").addEventListener("click", async () => {
     const txt = `Shipment Green-Light: ${title.toUpperCase()}\n${s.name} · ${it.code} ${it.name} · arrival ${fmtDate(arrival)}${po ? " · " + po : ""}\nChecked ${fmtDateTime(new Date().toISOString())} by ${me.email}\n\n` +
       R.checks.map((c) => `${c.status === "pass" ? "✓" : c.status === "warn" ? "!" : "✗"} ${c.label}${c.need && c.status !== "pass" ? " — needed: " + c.need : ""}`).join("\n");
@@ -2205,7 +2246,7 @@ if (location.hostname !== LIVE_HOST && location.hostname !== "localhost") {
   document.body.prepend(bar);
   document.title = "Prototype · " + document.title;
 }
-const APP_VERSION = "2026.12.14-7";
+const APP_VERSION = "2026.12.16-1";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
@@ -2860,12 +2901,14 @@ const PROC_TEMPLATES = [
 // ---------- data ----------
 let AM_QI = false;
 async function loadFsvp() {
+  const seq = ROUTE_SEQ;
   const D = await loadAll();
   const t = (name, order, asc = true) => q(sb.from(name).select("*").order(order, { ascending: asc }));
   const [docPairs, hzRows, specs, coas, lotHolds, changes, procs, qi] = await Promise.all([
     t("document_pairs", "added_at"), t("hazard_rows", "sort"), t("item_specs", "created_at"), t("coa_results", "created_at", false),
     t("lot_holds", "held_at", false), t("supplier_change_events", "created_at", false), t("fsvp_procedures", "code"), sb.rpc("am_i_qi"),
   ]);
+  superseded(seq);
   AM_QI = !!qi?.data;
   const keep = (rows) => (CO ? rows.filter((r) => r.company_id === CO) : rows);
   const live = (rows) => keep(rows).filter((r) => !r.voided_at);
@@ -3009,6 +3052,8 @@ function ffrState(s) {
   if (!s.ffr_status || s.ffr_status === "unknown") return { tone: "warn", text: "FDA registration not confirmed", due: null };
   const renewed = s.ffr_renewed_on && s.ffr_renewed_on >= windowStart;
   if (renewed) return { tone: "ok", text: `Registered · renewed ${fmtDate(s.ffr_renewed_on)}`, due: null };
+  // Even year before October: the last window was two years ago. Missing that one means the registration lapsed.
+  if (today() < windowStart && s.ffr_renewed_on && s.ffr_renewed_on < `${cycle - 2}-10-01`) return { tone: "bad", text: `Not renewed in the ${cycle - 2} window — registration may be cancelled`, due: null };
   if (today() >= windowStart && today() <= windowEnd) return { tone: "warn", text: `Renewal due by ${fmtDate(windowEnd)}`, due: windowEnd };
   if (y % 2 === 1 && today() > windowEnd) return { tone: "bad", text: `Not renewed in the ${cycle} window — registration may be cancelled`, due: null };
   return { tone: "ok", text: "Registered", due: null };
@@ -3033,7 +3078,7 @@ function pairRisk(D, l) {
   if (s.supplier_type === "trader" && !l.manufacturer_name) add("Supplier controls", 5, "Trader with no named manufacturer");
   // 3. Audits / certificates
   const docs = pairDocs(D, l);
-  const certs = docs.filter((d) => /certificate|audit report/i.test(d.doc_type));
+  const certs = docs.filter((d) => /certificate|audit report/i.test(d.doc_type) && !["rejected", "pending_review"].includes(d.review_status));
   const curCert = certs.find((d) => !d.expires_on || daysUntil(d.expires_on) >= 0);
   if (!certs.length) add("Audit & certification", 12, "No GFSI certificate or audit report on file");
   else if (!curCert) add("Audit & certification", 15, "Certificate / audit expired");
@@ -3706,7 +3751,7 @@ function wireDrawer(D, l, dr) {
     const h = pairHA(D, l);
     if (h.source === "relied_upon" && !h.relied_on_party) return toast("Say whose hazard analysis you're relying on first.");
     if (!(await askYes(`Sign this hazard analysis (${haRows(D, h).length} hazards) as Qualified Individual? It will be locked.`))) return;
-    await q(sb.from("hazard_analyses").update({ reviewed_at: new Date().toISOString(), qi_id: D.qis.find((x) => x.email?.toLowerCase() === me.email.toLowerCase())?.id ?? null }).eq("id", h.id));
+    await q(sb.from("hazard_analyses").update({ reviewed_at: new Date().toISOString() }).eq("id", h.id));
     done("Hazard analysis signed. Next: evaluate and approve the item.", "reeval");
   }));
   $("#hz-newver", dr)?.addEventListener("click", () => run(async () => {
@@ -3724,6 +3769,8 @@ function wireDrawer(D, l, dr) {
     vp.verification_method.addEventListener("change", toggle); vp.verification_frequency.addEventListener("change", toggle);
     vp.addEventListener("submit", (e) => run(async () => {
       e.preventDefault(); const d = formData(vp);
+      // Back on an annual onsite audit: drop the old justification, or it keeps switching the audit requirement off.
+      if (!needsJustification(l, d.verification_method, d.verification_frequency)) d.audit_alternative = null;
       if (needsJustification(l, d.verification_method, d.verification_frequency) && (d.audit_alternative ?? "").length < 20) return toast("Write the adequacy justification (at least a sentence) — required for a SAHCODHA hazard without an annual onsite audit.", 7000);
       await q(sb.from("supplier_foods").update(d).eq("id", l.id)); done("Verification plan saved.", "verify");
     }));
@@ -3790,6 +3837,8 @@ function wireDrawer(D, l, dr) {
   ev?.addEventListener("submit", (e) => run(async () => {
     e.preventDefault();
     const sign = e.submitter?.value === "1";
+    // Pressing Enter in a text box submits with the first button (Sign). Signing is permanent, so confirm it.
+    if (sign && !(await askYes("Sign this evaluation as Qualified Individual? A signed evaluation can't be changed."))) return;
     const d = formData(ev);
     const row = { supplier_id: l.supplier_id, food_id: l.id, evaluation_date: today(), evaluated_by: me.email, conclusion: d.conclusion, notes: d.notes, compliance_history_review: d.compliance_history_review,
       hazards_identified: haRows(D, pairHA(D, l)).map((r) => r.hazard).join("; "), verification_activity: l.verification_method ? `${METHOD[l.verification_method]} · ${FREQ[l.verification_frequency] ?? ""}` : null,
@@ -3850,8 +3899,8 @@ function wireDrawer(D, l, dr) {
 // Keep the pair's SAHCODHA flag and controller in step with its hazard rows.
 async function syncPairFromHazards(D, l, h) {
   const { data } = await sb.from("hazard_rows").select("*").eq("hazard_analysis_id", h.id);
-  const rows = (data ?? []).filter((r) => !r.archived_at);
-  D.hzRows = D.hzRows.filter((r) => r.hazard_analysis_id !== h.id).concat(data ?? []);
+  const rows = (data ?? []).filter((r) => !r.archived_at && !r.voided_at); // voided = entered in error
+  D.hzRows = D.hzRows.filter((r) => r.hazard_analysis_id !== h.id).concat(rows);
   const sah = rows.filter((r) => r.sahcodha && r.requires_control);
   const ctl = rows.filter((r) => r.requires_control).map((r) => r.controlled_by);
   const controlled_by = sah[0]?.controlled_by ?? ctl[0] ?? "not_applicable";
@@ -4103,7 +4152,7 @@ ${lines.map(({ s, it, l }) => `  • ${it.code ?? ""} ${it.name ?? l.name}${it.h
       FSVP pathway: ${PATHWAY_DETAIL[pairPathKey(l)]?.[0] ?? "not set"}${l.pathway_section ? " (" + l.pathway_section + ")" : ""}
       CBP / ACE FSVP code: ${l.cbp_fsvp_code ?? "[confirm with broker]"}
       FSVP status: ${l.rejected_at ? "REJECTED" : LINK_STATUS[l.link_status]}${l.link_status === "on_hold" || l.rejected_at ? "  *** DO NOT FILE — NOT CLEARED ***" : ""}`).join("\n")}
-${c && !c.us_owner_at_entry ? `\nNo U.S. owner or consignee at entry: the foreign owner's designated U.S. agent is the FSVP importer, with written consent on file${c.us_agent_consent_note ? " (" + c.us_agent_consent_note + ")" : ""}.\n` : ""}
+${c && c.us_owner_at_entry === false ? `\nNo U.S. owner or consignee at entry: the foreign owner's designated U.S. agent is the FSVP importer, with written consent on file${c.us_agent_consent_note ? " (" + c.us_agent_consent_note + ")" : ""}.\n` : ""}
 
 Questions: ${me.email}`;
   const d = document.createElement("div"); d.className = "modal";
@@ -4171,8 +4220,8 @@ function pathwaySection(D, l) {
 async function paintHistory(D, l, box) {
   const ids = [l.id, ...D.hazards.filter((h) => h.food_id === l.id || (h.item_id === l.item_id && h.supplier_id === l.supplier_id)).map((h) => h.id), ...D.evals.filter((e) => e.food_id === l.id).map((e) => e.id),
     ...pairVerifs(D, l).map((v) => v.id), ...pairCoas(D, l).map((c) => c.id), ...pairCapas(D, l).map((c) => c.id), ...pairDocs(D, l).map((d) => d.id)];
-  const { data } = await sb.from("audit_trail_events").select("*").order("at", { ascending: false }).limit(400);
-  const rows = (data ?? []).filter((e) => ids.includes(e.record_id)).slice(0, 60);
+  const { data } = await sb.from("audit_trail_events").select("*").in("record_id", ids.map(String)).order("at", { ascending: false }).limit(60);
+  const rows = data ?? [];
   const label = { supplier_foods: "Pairing", hazard_analyses: "Hazard analysis", hazard_rows: "Hazard", fsvp_evaluations: "Evaluation", verification_activities: "Verification", coa_results: "COA", corrective_actions: "CAPA", supplier_documents: "Document" };
   box.innerHTML = rows.length ? `<table class="compact"><tbody>${rows.map((e) => `<tr><td class="small">${fmtDateTime(e.at)}</td><td>${esc(label[e.table_name] ?? e.table_name)} ${e.action === "insert" ? "created" : "changed"}${e.action === "update" && e.before && e.after ? `<div class="muted small">${esc(Object.keys(e.after).filter((k) => !["updated_at"].includes(k) && JSON.stringify(e.after[k]) !== JSON.stringify(e.before[k])).slice(0, 5).join(", "))}</div>` : ""}</td><td class="small">${esc(e.actor ?? "")}</td></tr>`).join("")}</tbody></table>`
     : `<p class="muted small">No history yet.</p>`;
@@ -4259,7 +4308,7 @@ function undoToast(msg, undo) {
   const t = $("#toast"); clearTimeout(t._h);
   t.innerHTML = `<span>${esc(msg)}</span> <button class="undo-btn">Undo</button>`;
   t.classList.remove("hidden");
-  $(".undo-btn", t).addEventListener("click", async () => { t.classList.add("hidden"); await undo(); });
+  $(".undo-btn", t).addEventListener("click", async () => { t.classList.add("hidden"); try { await undo(); } catch (e) { toast("Undo failed: " + (e.message ?? e), 6000); } });
   t._h = setTimeout(() => { t.classList.add("hidden"); t.textContent = ""; }, 10000);
 }
 async function voidRecord(table, id, what, { after, extra = {}, undoExtra = {} } = {}) {
@@ -4278,7 +4327,13 @@ document.addEventListener("click", (e) => {
   e.preventDefault(); e.stopPropagation();
   const table = b.dataset.void;
   const opts2 = table === "supplier_documents" ? { extra: { doc_status: "archived" }, undoExtra: { doc_status: "current" } } : {};
-  voidRecord(table, b.dataset.id, b.dataset.what || "this record", { after: refreshAfterVoid, ...opts2 });
+  // A voided (or restored) hazard changes the pairing's SAHCODHA flag and hazard list, so re-sync those first.
+  const after = table !== "hazard_rows" ? refreshAfterVoid : async () => {
+    const id = $("#pair-drawer")?.dataset.pair;
+    if (id) { try { const D = await loadFsvp(), l = D.link[id], h = l && pairHA(D, l); if (h) await syncPairFromHazards(D, l, h); } catch (err) { console.warn(err); } }
+    refreshAfterVoid();
+  };
+  voidRecord(table, b.dataset.id, b.dataset.what || "this record", { after, ...opts2 });
 });
 // Pairing: void from the table row menu or the item panel footer.
 async function voidPair(D, l) {
@@ -4425,7 +4480,7 @@ function showFdaAlertsPopup(D, alerts) {
   const row = (a) => { const e = a.event_id ? ev[a.event_id] : null; return `<li class="fa-item" data-sev="${esc(a.severity ?? "")}">
       <div class="fa-line">${sevBadge(a.severity)} <strong>${esc(a.title ?? "FDA alert")}</strong></div>
       ${e ? `<div class="fa-ev">${esc(EV_LABEL[e.source] ?? e.source)}${e.event_date ? ` · ${fmtDate(e.event_date)}` : ""}${e.summary ? ` · ${esc(String(e.summary).slice(0, 180))}` : ""}</div>` : ""}
-      <div class="fa-meta">Alert opened ${fmtDate(a.created_at)}${e?.needs_match_review ? " · <strong>matched by name, confirm it's this supplier</strong>" : ""}${e?.url ? ` · <a href="${esc(e.url)}" target="_blank" rel="noopener">View at FDA ↗</a>` : ""}${a.supplier_id && e ? ` · <a href="#/suppliers/${esc(a.supplier_id)}/overview?event=${esc(e.id)}" data-close>Open record</a>` : ""}</div></li>`; };
+      <div class="fa-meta">Alert opened ${fmtDate(a.created_at)}${e?.needs_match_review ? " · <strong>matched by name, confirm it's this supplier</strong>" : ""}${httpUrl(e?.url) ? ` · <a href="${esc(e.url)}" target="_blank" rel="noopener">View at FDA ↗</a>` : ""}${a.supplier_id && e ? ` · <a href="#/suppliers/${esc(a.supplier_id)}/overview?event=${esc(e.id)}" data-close>Open record</a>` : ""}</div></li>`; };
   const m = document.createElement("div");
   m.className = "modal fa-modal";
   m.innerHTML = `<div class="card modal-card fa-card" role="dialog" aria-modal="true" aria-labelledby="fa-title">
@@ -4684,6 +4739,7 @@ async function reportingPage() {
   const F = rpParams(), R = REPORTS.find((r) => r.key === F.report);
   let D;
   try { D = await loadFsvp(); } catch (e) {
+    if (e?.superseded) throw e;
     console.error(e);
     view.innerHTML = `<div class="card rp-error"><h2>Reports couldn't load</h2><p class="muted">${esc(e.message ?? "Check your connection and try again.")}</p><button class="primary" id="rp-retry">Try again</button></div>`;
     $("#rp-retry").onclick = () => route(); return;
@@ -4846,7 +4902,7 @@ async function archiveSupplier(sid) {
 // ---------- #/archived: the archived bucket ----------
 async function archivedPage() {
   let D;
-  try { D = await loadAll(); } catch (e) { view.innerHTML = `<div class="card">${empty("Archived suppliers couldn't load", esc(e.message ?? ""))}<button class="primary" id="ar-retry">Try again</button></div>`; $("#ar-retry").onclick = () => route(); return; }
+  try { D = await loadAll(); } catch (e) { if (e?.superseded) throw e; view.innerHTML = `<div class="card">${empty("Archived suppliers couldn't load", esc(e.message ?? ""))}<button class="primary" id="ar-retry">Try again</button></div>`; $("#ar-retry").onclick = () => route(); return; }
   const list = [...D.archived.suppliers].sort((a, b) => String(b.archived_at).localeCompare(String(a.archived_at)));
   view.innerHTML = `<div class="ws-head"><div><h1>Archived</h1></div></div>
     <section class="card">${list.length ? `<ul class="rp-sups ar-list">${list.map((s) => `<li><div class="ar-row">${avatar(s.name)}<span class="rp-name"><strong>${esc(s.name)}</strong><span class="muted small">${esc([s.country, `Archived ${fmtDate(s.archived_at)}`, s.archived_by ? `by ${s.archived_by.split("@")[0]}` : ""].filter(Boolean).join(" · "))}</span></span>
@@ -4905,7 +4961,7 @@ function hiddenBanner(s) {
     try { await setHidden([s.id], false); await setArchived(s.id, false); toast(`${s.name} is back. Refreshing its FDA data…`, 20000); route(); await refreshAfterRestore(s); }
     catch (err) { e.target.disabled = false; toast(`Couldn't bring it back: ${err.message}`, 6000); }
   }));
-  return `<div class="card ar-banner"><strong>${esc(s.name)} was deleted ${fmtDate(s.hidden_at)}.</strong> Nothing was erased. ${canEdit() ? `<button class="primary" id="hid-back">Bring back and monitor</button>` : ""}</div>`;
+  return `<div class="card ar-banner"><strong>${esc(s.name)} was deleted ${fmtDate(s.hidden_at)}.</strong> Nothing was erased. ${can("archive") ? `<button class="primary" id="hid-back">Bring back and monitor</button>` : ""}</div>`;
 }
 // ---------- Supplier type-ahead (Dec 1) ----------
 // Live suggestions for (1) the left-panel "Search suppliers" box and (2) the "Supplier name" field on Add a supplier.
@@ -5065,7 +5121,8 @@ function supplierTypeahead(input, opts) {
     const twinOf = (f) => [...MENU_SUPS, ...MENU_ARCH, ...MENU_HIDDEN].find((s) => (f.fei && String(s.fei_number ?? "") === String(f.fei)) ||
       (f.fei && (MENU_FACS ?? []).some((x) => x.supplier_id === s.id && String(x.fei_number ?? "") === String(f.fei))) || (taNorm(s.name) === taNorm(f.name) && (!f.country || !s.country || [s.country, COUNTRY_NAME[s.country]].map(taNorm).includes(taNorm(f.country)))));
     const twins = new Set(), fdaOnly = [];
-    for (const f of firms) { const t = twinOf(f); if (t) { twins.add(t.id); if (!local.some((x) => x.s.id === t.id)) local.push({ s: t }); } else fdaOnly.push(f); }
+    // Add Facility (local: false) has no "in the app" list, so a merged FDA record would vanish there; keep it pickable.
+    for (const f of firms) { const t = opts.local === false ? null : twinOf(f); if (t) { twins.add(t.id); if (!local.some((x) => x.s.id === t.id)) local.push({ s: t }); } else fdaOnly.push(f); }
     // most FDA activity first (inspections, recalls, refusals, then shipments in FDA's import records)
     fdaOnly.sort((a, b) => (b.inspections + b.recalls + (b.refusals ?? 0)) - (a.inspections + a.recalls + (a.refusals ?? 0)) || (b.shipments ?? 0) - (a.shipments ?? 0));
     rows = [...local.map((x) => ({ kind: "local", s: x.s })), ...fdaOnly.map((f) => ({ kind: "fda", f }))];
@@ -5330,7 +5387,7 @@ function facilityCard(f, D) {
       <table class="fac-insp-t"><tbody>${insp.map((e) => `<tr><td class="nowrap">${e.event_date ? fmtDate(e.event_date) : "—"}</td>
         <td class="nowrap"><span class="rp-pill ${facTone(e.classification)}">${esc(clsLabel(e.classification))}</span></td>
         <td>${esc(String(e.summary ?? "").replace(/^Facility \/ manufacturer FEI \d+:\s*/, ""))}</td>
-        <td class="nowrap">${e.url ? `<a href="${esc(e.url)}" target="_blank" rel="noopener">FDA ↗</a>` : ""}</td></tr>`).join("")}</tbody></table></div>`
+        <td class="nowrap">${httpUrl(e.url) ? `<a href="${esc(e.url)}" target="_blank" rel="noopener">FDA ↗</a>` : ""}</td></tr>`).join("")}</tbody></table></div>`
       : f.fei_number ? `<p class="muted small">FDA has no inspection on record for this FEI.</p>` : `<p class="muted small">No FEI, so there's no FDA record to show.</p>`}
   </section>`;
 }
@@ -5464,6 +5521,8 @@ function openFacilityForm(D, s, f = null, prefill = null) {
     const row = { short_name: d.short_name?.trim() || null, ffr_status: d.ffr_status || null, ffr_renewed_on: d.ffr_renewed_on || null, ffr_number: d.ffr_number?.trim() || null, notes: d.notes?.trim() || null };
     if (!locked) Object.assign(row, { name: d.name.trim(), city: d.city?.trim() || null, country: country || null, address: d.address?.trim() || null, fei_number: fei ? Number(fei) : null,
       fda_locked: !!fdaFirm, fda_source: fdaFirm ? `FDA records${fdaFirm.fei ? `, FEI ${fdaFirm.fei}` : ""} (${today()})` : null });
+    // Changing an existing facility's FEI is admins only (the database refuses it too); keep the rest of the edit.
+    if (f && !can("confirm_fei")) { delete row.fei_number; delete row.fda_locked; delete row.fda_source; }
     const btn = form.querySelector("button[type=submit]"); btn.disabled = true;
     try {
       if (f) await q(sb.from("supplier_facilities").update(row).eq("id", f.id));
@@ -5512,7 +5571,7 @@ async function syncFacilitiesFromFda(sid, { force = false } = {}) {
   FAC_SYNCED.add(sid);
   try {
     const { data, error } = await sb.functions.invoke("fda-monitor", { body: { sync_facilities: true, supplier_id: sid } });
-    if (error || !data) return 0;
+    if (error || !data) { FAC_SYNCED.delete(sid); return 0; }
     const n = data.facilities_added ?? 0;
     if (n && new RegExp(`^#/suppliers/${sid}`).test(location.hash)) { toast(`Found ${n} ${n === 1 ? "facility" : "facilities"} at FDA and added ${n === 1 ? "it" : "them"}.`, 5000); route(); }
     return n;
