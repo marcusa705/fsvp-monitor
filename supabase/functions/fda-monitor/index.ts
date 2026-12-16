@@ -85,10 +85,18 @@ async function fromDataDashboard(s: Supplier, feiArg?: number): Promise<Ev[]> {
   if (!DD_USER || !DD_KEY || !fei) return [];
   const out: Ev[] = [];
 
+  // FDA returns one row per project area, all with the same InspectionID. Keep the most serious classification for each
+  // inspection; otherwise whichever row came first (say NAI) is stored and a later OAI row is dropped as a duplicate.
+  const RANK: Record<Severity, number> = { critical: 3, warning: 2, info: 1 };
+  const worst = new Map<string, { r: Record<string, unknown>; cls: string | null; sev: Severity }>();
   for (const r of await ddQuery("inspections_classifications", fei)) {
     const cls = pick(r, ["Classification", "ClassificationCode"]);
     const sev: Severity = /OAI|Official/i.test(cls ?? "") ? "critical" : /VAI|Voluntary/i.test(cls ?? "") ? "warning" : "info";
     const id = pick(r, ["InspectionID"]) ?? await hash(r);
+    const cur = worst.get(id);
+    if (!cur || RANK[sev] > RANK[cur.sev]) worst.set(id, { r, cls, sev });
+  }
+  for (const [id, { r, cls, sev }] of worst) {
     out.push({
       source: "inspection", external_id: id, event_date: firstDate(r, ["InspectionEndDate"]),
       classification: cls, summary: [pick(r, ["ProjectArea"]), pick(r, ["ProductType"])].filter(Boolean).join(" - "),
@@ -413,7 +421,9 @@ Deno.serve(async (req) => {
     return json({ suppliers: list!.length, facilities_added: added, errors: errs });
   }
   let q = db.from("suppliers").select("id,name,fei_number,country,fsvp_status,last_checked_at,fei_candidates_at").neq("fsvp_status", "not_required");
+  // The daily run skips archived suppliers (like the facility sync and the import-history job); a named one is still checked.
   if (body.supplier_id) q = q.eq("id", body.supplier_id);
+  else q = q.is("archived_at", null);
   const { data: suppliers, error } = await q;
   if (error) return json({ error: error.message }, 500);
 
@@ -477,7 +487,16 @@ Deno.serve(async (req) => {
       const recent = !e.event_date || e.event_date >= threeYearsAgo;
       // Records older than 3 years are history: kept on the scorecard, never raised as a new alert.
       if (!recent || (baseline && severity === "info")) continue;
-      await db.from("alerts").insert({ supplier_id: s.id, event_id: ins[0].id, severity, title: `${title}${baseline ? " (history)" : ""}` });
+      // The event row is already saved and the next run won't see it as new, so a failed alert would be lost for good.
+      // Retry a few times, then record the failure on this run (shown on Admin > System).
+      let alertErr: string | null = null;
+      for (let i = 0; i < 3; i++) {
+        const { error: aErr } = await db.from("alerts").insert({ supplier_id: s.id, event_id: ins[0].id, severity, title: `${title}${baseline ? " (history)" : ""}` });
+        alertErr = aErr?.message ?? null;
+        if (!alertErr) break;
+        await new Promise((r) => setTimeout(r, 1000 * (i + 1)));
+      }
+      if (alertErr) errors.push({ supplier: s.name, error: `Alert not saved for FDA event ${ins[0].id}: ${alertErr}` });
       if (severity === "critical" && s.fsvp_status === "approved" && !e.needs_match_review) {
         await db.from("suppliers").update({ fsvp_status: "watch" }).eq("id", s.id);
       }
