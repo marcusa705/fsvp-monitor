@@ -414,7 +414,7 @@ function beginSwap(key) {
   SWAP_KEY = key;
   const s = SWAP = { same, y: window.scrollY, drawn: false };
   if (!view.childElementCount) { view.innerHTML = `<p class="muted">Loading…</p>`; }
-  else { if (same) view.style.minHeight = view.offsetHeight + "px"; view.classList.add("is-loading"); }
+  else { view.style.minHeight = view.offsetHeight + "px"; view.classList.add("is-loading"); } // hold the height so the browser can't shift the scroll position mid-swap
   swapObs.observe(view, { childList: true });
   return s;
 }
@@ -463,7 +463,7 @@ function route() {
   };
   // Up to 2 quiet retries (after 1.5 s, then 4 s) when the database or network is briefly slow.
   const startHash = location.hash;
-  const run = (tries) => (pages[page] ?? homePage)().then(() => { wireAlertDone(); refreshCount(); finishSwap(swap); if (innerWidth <= 900) document.querySelector("#view :is(.tabs, .dtabs, .rp-tabs, .focus-tabs) .active")?.scrollIntoView({ inline: "center", block: "nearest" }); }).catch(async (e) => {
+  const run = (tries) => (pages[page] ?? homePage)().then(() => { wireAlertDone(); refreshCount(); finishSwap(swap); { const t = document.querySelector("#view :is(.tabs, .dtabs, .rp-tabs, .focus-tabs) .active"), strip = t?.parentElement; if (strip && strip.scrollWidth > strip.clientWidth) strip.scrollLeft = t.offsetLeft - (strip.clientWidth - t.offsetWidth) / 2; /* phones: slide the tab strip so the open tab shows, without moving the page */ } }).catch(async (e) => {
     finishSwap(swap);
     if (e?.superseded) return; // the user already went to another page
     if (tries < 2 && transientErr(e) && location.hash === startHash) { await new Promise((r) => setTimeout(r, tries ? 4000 : 1500)); if (location.hash === startHash) return run(tries + 1); return; }
@@ -2300,7 +2300,7 @@ if (location.hostname !== LIVE_HOST && location.hostname !== "localhost") {
   document.body.prepend(bar);
   document.title = "Prototype · " + document.title;
 }
-const APP_VERSION = "2026.12.24-1";
+const APP_VERSION = "2026.12.24-2";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
