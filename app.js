@@ -293,11 +293,30 @@ async function boot() {
     if ((s?.user?.id ?? null) !== (me?.id ?? null)) setSession(s);
   });
 }
+// Sign-in chooser (Dec 24): every time Vettly is opened or someone signs in, pick FSVP, Food safety or Container tracking.
+// Only FSVP is built. A link straight to a page (e.g. a supplier link in an email) skips the cards.
+let HUB_PICKED = false;
+const hubPicked = () => HUB_PICKED || !["", "#", "#/", "#/home"].includes(location.hash);
+function showHub() {
+  $("#app").classList.add("hidden"); $("#hub").classList.remove("hidden");
+  $("#hub-hi").textContent = `Hi ${(me?.email ?? "").split("@")[0].replace(/^./, (c) => c.toUpperCase())}`;
+}
+function pickArea(area) {
+  if (area !== "fsvp") return;
+  HUB_PICKED = true;
+  $("#hub").classList.add("hidden"); $("#app").classList.remove("hidden");
+  if (!location.hash || location.hash === "#/") location.hash = "#/home";
+  setSession({ user: me });
+}
+document.addEventListener("click", (e) => {
+  const c = e.target.closest("#hub [data-area]"); if (c) return pickArea(c.dataset.area);
+  const b = e.target.closest("#app .brand"); if (b) { e.preventDefault(); HUB_PICKED = false; showHub(); }
+});
 async function setSession(session) {
   me = session?.user ?? null;
   $("#login").classList.toggle("hidden", !!me);
   $("#app").classList.toggle("hidden", !me);
-  if (!me) return;
+  if (!me) { $("#hub").classList.add("hidden"); HUB_PICKED = false; return; }
   $("#user-email").textContent = me.email;
   const staff = (await sb.from("staff").select("*").eq("email", me.email.toLowerCase()).maybeSingle()).data;
   if (!staff || staff.active === false) { view.innerHTML = `<div class="card"><h2>No access</h2><p>${esc(me.email)} doesn't have access to the FSVP app. Ask an admin to add you under Admin → Users & access.</p></div>`; return; }
@@ -311,6 +330,7 @@ async function setSession(session) {
   $("#role-label").textContent = { admin: "Admin", editor: "Employee", viewer: "Viewer (read only)" }[myRole];
   await loadCompanies();
   loadSupplierMenu();
+  if (!hubPicked()) return showHub();
   if (!COMPANIES.length && myRole !== "admin") { view.innerHTML = `<div class="card"><h2>No company yet</h2><p>You're signed in, but no company has been assigned to you. Ask an admin to tick your company under Admin → Users &amp; access.</p></div>`; return; }
   route();
   paintHealthDot();
@@ -359,6 +379,14 @@ function setPasswordScreen() {
     toast("Password saved. You're signed in."); setSession((await sb.auth.getSession()).data.session);
   });
 }
+// A menu link to the page you're already on: close the phone menu and reload that page (the hash doesn't change, so the router wouldn't run).
+document.addEventListener("click", (e) => {
+  const l = e.target.closest('#sidebar a[href^="#/"], .mobilebar a[href^="#/"]');
+  if (!l || l.getAttribute("href") !== location.hash) return;
+  e.preventDefault();
+  document.body.classList.remove("menu-open"); $("#menu-toggle").setAttribute("aria-expanded", "false");
+  route(); scrollTo(0, 0);
+});
 $("#menu-toggle").addEventListener("click", () => {
   const open = document.body.classList.toggle("menu-open");
   $("#menu-toggle").setAttribute("aria-expanded", String(open));
@@ -373,6 +401,30 @@ async function runCheck(supplierId) {
 }
 
 // ---------- router ----------
+// Page changes without the screen jumping (Dec 24). The old page stays on screen (faded) until the new one draws, instead of
+// blanking to "Loading…" first. Going to a different page starts at the top; reopening the same screen with a filter or
+// a scorecard tile (?fda=…) keeps your place, unless that page scrolls to what you clicked.
+let SWAP = null, SWAP_KEY = null;
+// (Pages that scroll to what you clicked, e.g. #fda or an event, have already moved the page by now: leave that alone.)
+const swapDrawn = (s) => { s.drawn = true; view.classList.remove("is-loading"); if (!s.same && window.scrollY === s.y) window.scrollTo(0, 0); };
+const swapObs = new MutationObserver(() => { const s = SWAP; if (s && !s.drawn) swapDrawn(s); });
+function beginSwap(key) {
+  if (SWAP) finishSwap(SWAP);
+  const same = key === SWAP_KEY && view.childElementCount > 0 && !view.querySelector(":scope > p.muted:only-child");
+  SWAP_KEY = key;
+  const s = SWAP = { same, y: window.scrollY, drawn: false };
+  if (!view.childElementCount) { view.innerHTML = `<p class="muted">Loading…</p>`; }
+  else { if (same) view.style.minHeight = view.offsetHeight + "px"; view.classList.add("is-loading"); }
+  swapObs.observe(view, { childList: true });
+  return s;
+}
+function finishSwap(s) {
+  if (!s || s !== SWAP) return;
+  swapObs.takeRecords(); swapObs.disconnect(); SWAP = null;
+  if (!s.drawn) swapDrawn(s);
+  view.classList.remove("is-loading");
+  requestAnimationFrame(() => { view.style.minHeight = ""; });
+}
 window.addEventListener("hashchange", route);
 function route() {
   if (!me) return;
@@ -387,8 +439,7 @@ function route() {
   if (!supplierContext()) { $("#submenu").innerHTML = ""; delete $("#submenu").dataset.sid; }
   document.body.classList.remove("menu-open"); $("#menu-toggle").setAttribute("aria-expanded", "false");
   ROUTE_SEQ++;
-  view.innerHTML = `<p class="muted">Loading…</p>`;
-  window.scrollTo(0, 0);
+  const swap = beginSwap(page + "/" + (id ?? ""));
   const pages = {
     "": homePage,
     home: homePage,
@@ -412,7 +463,8 @@ function route() {
   };
   // Up to 2 quiet retries (after 1.5 s, then 4 s) when the database or network is briefly slow.
   const startHash = location.hash;
-  const run = (tries) => (pages[page] ?? homePage)().then(() => { wireAlertDone(); refreshCount(); }).catch(async (e) => {
+  const run = (tries) => (pages[page] ?? homePage)().then(() => { wireAlertDone(); refreshCount(); finishSwap(swap); if (innerWidth <= 900) document.querySelector("#view :is(.tabs, .dtabs, .rp-tabs, .focus-tabs) .active")?.scrollIntoView({ inline: "center", block: "nearest" }); }).catch(async (e) => {
+    finishSwap(swap);
     if (e?.superseded) return; // the user already went to another page
     if (tries < 2 && transientErr(e) && location.hash === startHash) { await new Promise((r) => setTimeout(r, tries ? 4000 : 1500)); if (location.hash === startHash) return run(tries + 1); return; }
     console.error(e);
@@ -2248,7 +2300,7 @@ if (location.hostname !== LIVE_HOST && location.hostname !== "localhost") {
   document.body.prepend(bar);
   document.title = "Prototype · " + document.title;
 }
-const APP_VERSION = "2026.12.16-2";
+const APP_VERSION = "2026.12.24-1";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
@@ -2258,6 +2310,8 @@ async function softRefresh(reason = "timer") {
   try { await sb.auth.getSession(); } catch {}
   try {
     const v = await fetch(new URL("version.json", location.href.split("#")[0]).href + "?ts=" + Date.now(), { cache: "no-store" }).then((r) => (r.ok ? r.json() : null));
+    // New version: reload by itself when nothing is being typed (Dec 24), otherwise offer the button.
+    if (v?.version && v.version !== APP_VERSION && !formDirty && !$(".modal") && !document.activeElement?.closest?.("form")) return location.reload();
     if (v?.version && v.version !== APP_VERSION && !$("#new-version")) {
       document.body.insertAdjacentHTML("beforeend", `<div id="new-version" class="update-bar" role="status">A new version of Vettly is available. <button class="primary" id="nv-reload">Reload now</button> <button class="link" id="nv-later">Later</button></div>`);
       $("#nv-reload").addEventListener("click", () => location.reload());
@@ -2270,7 +2324,20 @@ async function softRefresh(reason = "timer") {
   loadSupplierMenu();
 }
 setInterval(() => softRefresh("timer"), 2 * 3600e3);
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && Date.now() - lastRefresh > 30 * 60e3) softRefresh("focus"); });
+// Phones keep the app open in the background for days: check for a new version every time it comes back to the screen.
+let lastVersionCheck = Date.now();
+async function versionCheck() {
+  lastVersionCheck = Date.now();
+  try {
+    const v = await fetch(new URL("version.json", location.href.split("#")[0]).href + "?ts=" + Date.now(), { cache: "no-store" }).then((r) => (r.ok ? r.json() : null));
+    if (v?.version && v.version !== APP_VERSION) softRefresh("version");
+  } catch {}
+}
+setInterval(versionCheck, 10 * 60e3);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible") return;
+  if (Date.now() - lastRefresh > 30 * 60e3) softRefresh("focus"); else if (Date.now() - lastVersionCheck > 60e3) versionCheck();
+});
 // ---------- Companies (NetSuite subsidiaries) ----------
 // Each company keeps its own FSVP records. Admins see every company; other staff see the companies assigned to them.
 // The company picker in the top bar narrows every screen to one company, or "All my companies".
