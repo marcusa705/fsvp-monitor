@@ -1,4 +1,4 @@
-// Vettly (VICS Foods and its sister companies) — V1.
+// Vetify (VICS Foods and its sister companies) — V1.
 // Static single-page app. Supabase Auth for sign-in; row-level security limits data to active staff,
 // editors/admins can change records, viewers read only. Nothing in this app deletes records.
 import { createClient } from "./supabase.js"; // official @supabase/supabase-js, bundled locally
@@ -95,7 +95,7 @@ const featureOn = (u, k) => (u?.features && k in u.features ? !!u.features[k] : 
 let myStaff = null;
 const can = (k) => featureOn(myStaff ?? { role: myRole }, k);
 const canEdit = () => can("records") || can("add_suppliers");
-// Admin controls (Dec 14, Marcus): changes that decide whether Vettly's data is accurate are admins only (supplier status,
+// Admin controls (Dec 14, Marcus): changes that decide whether Vetify's data is accurate are admins only (supplier status,
 // FEI numbers, confirming FDA matches, closing FDA alerts, archive / delete / restore). The database enforces the same rule.
 const isAdmin = () => myRole === "admin";
 // Supplier FSVP status is admins only. When an editor's action would change it (signing an evaluation, a hold), their
@@ -293,7 +293,7 @@ async function boot() {
     if ((s?.user?.id ?? null) !== (me?.id ?? null)) setSession(s);
   });
 }
-// Sign-in chooser (Dec 24): every time Vettly is opened or someone signs in, pick FSVP, Food safety or Container tracking.
+// Sign-in chooser (Dec 24): every time Vetify is opened or someone signs in, pick FSVP, Food safety or Container tracking.
 // Only FSVP is built. A link straight to a page (e.g. a supplier link in an email) skips the cards.
 let HUB_PICKED = false;
 const hubPicked = () => HUB_PICKED || !["", "#", "#/", "#/home"].includes(location.hash);
@@ -362,7 +362,7 @@ function setPasswordScreen() {
   if ($("#setpw")) return;
   const d = document.createElement("div");
   d.className = "login"; d.id = "setpw";
-  d.innerHTML = `<form class="card login-card"><div class="login-logo">V</div><h1>${AUTH_TYPE === "invite" ? "Welcome to Vettly" : "Choose a new password"}</h1>
+  d.innerHTML = `<form class="card login-card"><div class="login-logo">V</div><h1>${AUTH_TYPE === "invite" ? "Welcome to Vetify" : "Choose a new password"}</h1>
     <p class="muted">${esc(me.email)}</p>
     <label>New password<input type="password" name="p1" minlength="10" required autocomplete="new-password"></label>
     <label>Type it again<input type="password" name="p2" minlength="10" required autocomplete="new-password"></label>
@@ -470,7 +470,7 @@ function route() {
     console.error(e);
     if (location.hash !== startHash) return;
     view.innerHTML = transientErr(e)
-      ? `<div class="card"><h2>This page is taking longer than usual</h2><p class="muted">Vettly is busy for a moment. Your data is safe.</p><p><button class="primary" id="page-retry">Try again</button> <a href="#/home">Back to Home</a></p></div>`
+      ? `<div class="card"><h2>This page is taking longer than usual</h2><p class="muted">Vetify is busy for a moment. Your data is safe.</p><p><button class="primary" id="page-retry">Try again</button> <a href="#/home">Back to Home</a></p></div>`
       : `<div class="card"><h2>Something went wrong</h2><p>${esc(e.message)}</p><p><a href="#/home">Back to Home</a></p></div>`;
     $("#page-retry")?.addEventListener("click", () => route());
   });
@@ -507,7 +507,7 @@ async function discoveryPage() {
   let rows;
   try { rows = await q(sb.rpc("discover_products", { p_q: term, p_country: cc || null, p_since: sinceDate })); }
   catch (e) { $("#disc-results").innerHTML = `<div class="card"><p>Couldn't search FDA records right now: ${esc(e.message ?? e)}</p></div>`; return; }
-  // Manufacturers already in Vettly (by supplier or facility FEI).
+  // Manufacturers already in Vetify (by supplier or facility FEI).
   const mine = new Map();
   for (const sup of MENU_SUPS ?? []) if (sup.fei_number) mine.set(String(sup.fei_number), sup);
   for (const f of MENU_FACS ?? []) if (f.fei_number && !f.archived_at) { const sup = (MENU_SUPS ?? []).find((x) => x.id === f.supplier_id); if (sup) mine.set(String(f.fei_number), sup); }
@@ -528,7 +528,7 @@ async function discoveryPage() {
             <details class="disc-prods" data-fei="${esc(r.fei_number)}" data-match="${esc(JSON.stringify([...new Set(prods.map((p) => String(p.desc ?? "").trim().toUpperCase()))]))}"><summary>All products they ship ▾</summary><div class="disc-prods-list"><span class="muted small">Loading…</span></div></details></td>
           <td data-l="Shipment lines" class="nowrap">${r.lines_total}</td>
           <td data-l="Last shipped" class="nowrap">${fmtDate(r.last_seen)}</td>
-          <td class="nowrap">${sup ? `<a href="#/suppliers/${esc(sup.id)}/overview">In Vettly →</a>` : can("add_suppliers") ? `<button type="button" class="link" data-disc-add="${i}">Add to Vettly</button>` : ""}</td></tr>`;
+          <td class="nowrap">${sup ? `<a href="#/suppliers/${esc(sup.id)}/overview">In Vetify →</a>` : can("add_suppliers") ? `<button type="button" class="link" data-disc-add="${i}">Add to Vetify</button>` : ""}</td></tr>`;
       }).join("")}</tbody></table></div>
       <p class="help small">Shipment lines are FDA import entry lines for the matching products (one shipment is often several lines), from every US importer, not only VICS. FEI links open the firm's FDA profile.</p>
       <p class="help small">FDA record: inspections, warning letters and other FDA actions for this FEI, and every import refusal of this manufacturer's products (FDA's refusal list plus its shipment records, which name the manufacturer even when FDA filed the refusal under another firm). Import alerts aren't included: FDA doesn't publish them as data.</p></div>`;
@@ -557,8 +557,8 @@ async function discoveryPage() {
   }));
   box.querySelectorAll("[data-disc-add]").forEach((b) => b.addEventListener("click", async () => {
     const r = rows[Number(b.dataset.discAdd)];
-    // New supplier, or another facility (plant) of a supplier already in Vettly (Marcus, Dec 12).
-    const how = await askChoice(`Add ${r.name} to Vettly as:`, [["new", "A new supplier"], ["existing", "A facility of an existing supplier"], ["cancel", "Cancel"]]);
+    // New supplier, or another facility (plant) of a supplier already in Vetify (Marcus, Dec 12).
+    const how = await askChoice(`Add ${r.name} to Vetify as:`, [["new", "A new supplier"], ["existing", "A facility of an existing supplier"], ["cancel", "Cancel"]]);
     if (how === "cancel") return;
     const firm = { name: r.name, fei: String(r.fei_number), city: r.city, country: r.country, address: [r.line1, r.city].filter(Boolean).join(", "),
       full_address: [r.line1, r.line2, r.city, cName(r.country)].filter(Boolean).join("\n"), inspections: 0, recalls: 0, refusals: 0 };
@@ -658,7 +658,7 @@ async function paintDiscoveryFreshness() {
   el.innerHTML = `<div class="hl-row"><span class="hl-dot hl-${!st ? "bad" : ok ? "ok" : "bad"}" aria-hidden="true"></span><div class="hl-main">
       <strong>${!st ? "Couldn't read the FDA data status" : ok ? "FDA product data is working" : "FDA product data isn't updating"}</strong>
       ${st ? `<div class="muted small">Last refreshed ${when(st.last_refresh)} · last checked FDA for new records ${when(st.last_check)}</div>
-      <div class="muted small">FDA posts new import records once a month; Vettly checks for them every 6 hours${st.months_loaded < st.months_expected ? ` · loading earlier months: ${st.months_loaded} of ${st.months_expected} done` : ""}${ok ? "" : ` · <a href="#/admin/system">See System health</a>`}</div>` : ""}</div>
+      <div class="muted small">FDA posts new import records once a month; Vetify checks for them every 6 hours${st.months_loaded < st.months_expected ? ` · loading earlier months: ${st.months_loaded} of ${st.months_expected} done` : ""}${ok ? "" : ` · <a href="#/admin/system">See System health</a>`}</div>` : ""}</div>
     <button type="button" class="link" id="disc-fresh-now">Check now</button></div>`;
   $("#disc-fresh-now").addEventListener("click", () => { el.querySelector(".hl-dot").className = "hl-dot hl-wait"; paintDiscoveryFreshness(); });
 }
@@ -2300,7 +2300,7 @@ if (location.hostname !== LIVE_HOST && location.hostname !== "localhost") {
   document.body.prepend(bar);
   document.title = "Prototype · " + document.title;
 }
-const APP_VERSION = "2026.12.24-2";
+const APP_VERSION = "2026.12.26-1";
 let lastRefresh = Date.now(), formDirty = false;
 document.addEventListener("input", (e) => { if (e.target.closest("form") && !e.target.closest(".gsearch, .toolbar, #q-filter")) formDirty = true; });
 window.addEventListener("hashchange", () => { formDirty = false; });
@@ -2313,7 +2313,7 @@ async function softRefresh(reason = "timer") {
     // New version: reload by itself when nothing is being typed (Dec 24), otherwise offer the button.
     if (v?.version && v.version !== APP_VERSION && !formDirty && !$(".modal") && !document.activeElement?.closest?.("form")) return location.reload();
     if (v?.version && v.version !== APP_VERSION && !$("#new-version")) {
-      document.body.insertAdjacentHTML("beforeend", `<div id="new-version" class="update-bar" role="status">A new version of Vettly is available. <button class="primary" id="nv-reload">Reload now</button> <button class="link" id="nv-later">Later</button></div>`);
+      document.body.insertAdjacentHTML("beforeend", `<div id="new-version" class="update-bar" role="status">A new version of Vetify is available. <button class="primary" id="nv-reload">Reload now</button> <button class="link" id="nv-later">Later</button></div>`);
       $("#nv-reload").addEventListener("click", () => location.reload());
       $("#nv-later").addEventListener("click", () => $("#new-version").remove());
     }
@@ -2367,7 +2367,7 @@ async function loadCompanies() {
 function paintCompanyPicker() {
   const sel = $("#co-pick"), act = activeCompanies();
   $("#co-name").textContent = CO ? coName(CO) : act.length ? "All companies" : "";
-  document.title = `${CO ? coName(CO) : "FSVP"} · Vettly`;
+  document.title = `${CO ? coName(CO) : "FSVP"} · Vetify`;
   if (!sel) return;
   sel.hidden = act.length < 2;
   $("#co-pick-wrap")?.classList.toggle("hidden", act.length < 2);
@@ -2738,7 +2738,7 @@ function openAddSupplier(prefill = {}) {
   m.className = "modal sn-modal";
   m.innerHTML = `<div class="card modal-card sn-card" role="dialog" aria-modal="true" aria-labelledby="sn-title">
     <div class="sn-top"><h2 id="sn-title">Search supplier</h2><button type="button" class="sn-x" aria-label="Close">✕</button></div>
-    <p class="muted small sn-help">For a foreign supplier that isn't in Vettly yet. Search first so you don't add it twice.</p>
+    <p class="muted small sn-help">For a foreign supplier that isn't in Vetify yet. Search first so you don't add it twice.</p>
     <form id="sn-form" class="form-grid">
       ${act.length > 1 ? `<label>Company<select name="company_id" required>${opts([["", "— choose —"], ...act.map((c) => [c.id, c.name])], CO ?? "")}</select></label>` : ""}
       <label class="wide">Supplier name<input name="name" required placeholder="Start typing to search the app and FDA records"></label>
@@ -3089,7 +3089,7 @@ async function paintImportEntries(box, s, pick) {
       ${nums.length ? `<p class="small"><strong>${shown.length} line${shown.length === 1 ? "" : "s"}</strong> in ${entries} entr${entries === 1 ? "y" : "ies"}${last ? ` · last arrival ${fmtDate(last)}` : ""}${refused ? ` · ${badge("critical", refused + " refused")}` : ""}</p>
       ${shown.length ? `<div class="table-wrap"><table class="stack ih-table"><thead><tr><th>Arrival</th><th>Entry / line</th><th>Product</th>${cur ? "" : "<th>Facility</th>"}<th>Port</th><th>Broker</th><th>FDA decision</th></tr></thead><tbody>${shown.map(row).join("")}</tbody></table></div>
       ${shown.length > IE_PAGE ? `<button type="button" class="ie-all">Show all ${shown.length}</button>` : ""}` : `<p class="muted">No shipments found for ${cur ? "this FEI" : "these FEIs"} in the months loaded so far.</p>`}` : ""}
-      <h3 class="ih-sub">Your shipments logged in Vettly</h3><div id="ih-ships" class="muted small">Loading…</div></div>`;
+      <h3 class="ih-sub">Your shipments logged in Vetify</h3><div id="ih-ships" class="muted small">Loading…</div></div>`;
     wireImportHistory(s.id);
     box.querySelector(".ie-all")?.addEventListener("click", (e) => { box.querySelectorAll(".ie-more").forEach((r) => r.classList.remove("hidden")); e.target.remove(); });
     box.querySelectorAll("[data-iec]").forEach((b) => b.addEventListener("click", async () => {
@@ -3111,7 +3111,7 @@ function ffrCard(s) {
       <label>Last renewed<input type="date" name="ffr_renewed_on" value="${esc(s.ffr_renewed_on ?? "")}" ${dis}></label>
       ${canEdit() ? `<div class="wide"><button class="primary" type="submit">Save registration</button></div>` : ""}
     </form>
-    <p class="help">Registrations are renewed every two years, Oct 1 to Dec 31 of even years. FDA keeps this number confidential, so it can't be used to look a supplier up at FDA, but Vettly's supplier search finds it.</p></div>`;
+    <p class="help">Registrations are renewed every two years, Oct 1 to Dec 31 of even years. FDA keeps this number confidential, so it can't be used to look a supplier up at FDA, but Vetify's supplier search finds it.</p></div>`;
 }
 function ffrState(s) {
   const now = new Date(today() + "T12:00:00"), y = now.getFullYear();
@@ -4848,7 +4848,7 @@ async function reportingPage() {
   $("#rp-csv").onclick = async () => {
     const btn = $("#rp-csv"); btn.disabled = true;
     try {
-      const name = `vettly-${R.key}${one ? "-" + one.name.replace(/[^a-z0-9]+/gi, "-").toLowerCase() : ""}-${today()}.csv`;
+      const name = `vetify-${R.key}${one ? "-" + one.name.replace(/[^a-z0-9]+/gi, "-").toLowerCase() : ""}-${today()}.csv`;
       await rpSave(name, rpCsv(out.cols, rows));
       toast(`Exported ${rows.length} ${rows.length === 1 ? "row" : "rows"}.`);
     } catch (e) { console.error(e); toast(`Export failed: ${e?.message ?? "the download was blocked"}. Try again, or use Print / PDF.`, 8000); }
